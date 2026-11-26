@@ -5,28 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Price Tools — Каталог скриптов</title>
 <style>
-  :root{
-    --bg:#0f1420; --panel:#161c2c; --panel2:#1d2436; --text:#e8ecf5; --muted:#9aa4b8;
-    --accent:#4f8cff; --border:#2a3247; --radius:14px;
-  }
+  :root{--bg:#0f1420;--panel:#161c2c;--panel2:#1d2436;--text:#e8ecf5;--muted:#9aa4b8;--accent:#4f8cff;--border:#2a3247;--radius:14px}
   *{box-sizing:border-box}
   body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--text)}
   .container{max-width:1100px;margin:0 auto;padding:0 20px}
   a{color:var(--accent)}
   code{background:var(--panel2);padding:2px 6px;border-radius:6px}
-
   .topbar{position:sticky;top:0;z-index:10;background:rgba(15,20,32,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
   .topbar__inner{display:flex;align-items:center;height:56px}
   .logo{font-weight:700;letter-spacing:.3px}
   .logo b{color:var(--accent)}
-
   .hero{padding:36px 0 6px}
   h1{margin:0 0 6px;font-size:30px}
   .subtitle{color:var(--muted);margin:0}
   .hero__count{display:inline-block;margin-top:12px;font-size:12px;color:#8ab4ff;background:rgba(79,140,255,.12);padding:4px 12px;border-radius:999px}
-
   .noscript{background:#3a2a12;border:1px solid #7a5a20;color:#ffd9ad;border-radius:10px;padding:12px 16px;margin:16px 0}
-
   .toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:22px 0 18px}
   #search{flex:1 1 260px;background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:10px 14px;font-size:14px;outline:none}
   #search:focus{border-color:var(--accent)}
@@ -34,7 +27,6 @@
   .filter-btn{background:var(--panel);border:1px solid var(--border);color:var(--muted);padding:8px 14px;border-radius:999px;cursor:pointer;font-size:13px}
   .filter-btn.is-active{background:var(--accent);border-color:var(--accent);color:#fff}
   .count{opacity:.8;font-size:12px}
-
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
   .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;gap:12px;transition:border-color .15s,transform .15s}
   .card:hover{border-color:var(--accent);transform:translateY(-2px)}
@@ -48,23 +40,18 @@
   .card__meta{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
   .card__file{color:#7f8ea8;font-size:11.5px;word-break:break-all}
   .card__actions{display:flex;gap:8px}
-
   .btn{border:none;border-radius:10px;padding:9px 14px;font-size:13.5px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
   .btn--primary{background:linear-gradient(135deg,var(--accent),#6a5cff);color:#fff;flex:1}
   .btn--primary:hover{filter:brightness(1.1)}
   .btn--ghost{background:transparent;border:1px solid var(--border);color:var(--muted)}
   .btn--ghost:hover{color:var(--text);border-color:var(--muted)}
-
   .empty{text-align:center;padding:48px 0;color:var(--muted)}
   .empty__title{font-size:18px;color:var(--text);margin-bottom:8px}
-
   .help{margin-top:36px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:20px 22px}
   .help h2{margin:0 0 12px;font-size:18px}
   .help ol{margin:0 0 12px;padding-left:20px;color:var(--muted);line-height:1.7}
   .note{background:rgba(255,167,66,.08);border:1px solid rgba(255,167,66,.25);border-radius:10px;padding:10px 14px;color:#ffd9ad;font-size:13px;margin:0}
-
   .footer-notes{color:var(--muted);font-size:13px;padding:18px 0 40px;line-height:1.7}
-
   .modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
   .modal[hidden]{display:none}
   .modal__backdrop{position:absolute;inset:0;background:rgba(5,8,15,.7)}
@@ -140,32 +127,125 @@
 </div>
 
 <script>
-/* ============================================================
-   РЕЕСТР СКРИПТОВ КАТАЛОГА
-   Чтобы добавить новый скрипт: положите .user.js рядом с index.html
-   и допишите один объект в массив SCRIPTS. Карточки, поиск,
-   фильтры и счётчики обновятся автоматически.
-   ============================================================ */
+/* РЕЕСТР СКРИПТОВ: чтобы добавить новый — положите .user.js рядом
+   с index.html и допишите один объект в массив SCRIPTS.
+   Карточки, поиск, фильтры и счётчики обновятся автоматически. */
 const SCRIPTS = [
-  { file:'asko-russia-spec-checker.user.js',  name:'ASKO Russia — проверка характеристик', type:'spec',  domain:'asko-russia.ru',      desc:'Проверяет характеристики в карточках товаров ASKO: подсвечивает недостающие атрибуты и расхождения значений.' },
-  { file:'asko-russia-words.user.js',         name:'ASKO Russia — слова и термины',        type:'words', domain:'asko-russia.ru',      desc:'Подсвечивает иностранные слова и несогласованные термины в контенте сайта ASKO.' },
-  { file:'bitrix-foreign-words.user.js',      name:'Bitrix — иностранные слова',           type:'words', domain:'админка Bitrix',      desc:'Подсвечивает иностранные слова в описаниях товаров и страницах в админке Bitrix.' },
-  { file:'gorenje-spec-checker.user.js',      name:'Gorenje — проверка характеристик',     type:'spec',  domain:'gorenje.ru',          desc:'Проверяет характеристики в карточках товаров Gorenje: недостающие атрибуты и расхождения значений.' },
-  { file:'instruction-audit.user.js',         name:'Аудит инструкций',                     type:'audit', domain:'все сайты',           desc:'Проверяет инструкции, прикреплённые к карточкам: находит отсутствующие, битые и устаревшие файлы.' },
-  { file:'kaiser-spec-checker.user.js',       name:'KAISER — проверка характеристик',      type:'spec',  domain:'kaiser.ru',           desc:'Проверяет характеристики в карточках товаров KAISER: недостающие атрибуты и расхождения значений.' },
-  { file:'korting-spec-checker.user.js',      name:'Körting — проверка характеристик',     type:'spec',  domain:'korting.ru',          desc:'Проверяет характеристики в карточках товаров Körting: недостающие атрибуты и расхождения значений.' },
-  { file:'kuppersberg-spec-checker.user.js',  name:'Kuppersberg — проверка характеристик', type:'spec',  domain:'kuppersberg.ru',      desc:'Проверяет характеристики в карточках товаров Kuppersberg: недостающие атрибуты и расхождения значений.' },
-  { file:'maunfeld-spec-checker.user.js',     name:'Maunfeld — проверка характеристик',    type:'spec',  domain:'maunfeld.ru',         desc:'Проверяет характеристики в карточках товаров Maunfeld: недостающие атрибуты и расхождения значений.' },
-  { file:'miele-store-words.user.js',         name:'Miele Store — слова и термины',        type:'words', domain:'miele.ru',            desc:'Подсвечивает иностранные слова и лишние термины в контенте магазина Miele.' },
-  { file:'neff-spec-checker.user.js',         name:'NEFF — проверка характеристик',        type:'spec',  domain:'neff.ru',             desc:'Проверяет характеристики в карточках товаров NEFF: недостающие атрибуты и расхождения значений.' },
-  { file:'omoikiri-spec-checker.user.js',     name:'Omoikiri — проверка характеристик',    type:'spec',  domain:'omoikiri.ru',         desc:'Проверяет характеристики в карточках товаров Omoikiri: недостающие атрибуты и расхождения значений.' },
-  { file:'siemens-spec-checker.user.js',      name:'Siemens — проверка характеристик',     type:'spec',  domain:'siemens.ru',          desc:'Проверяет характеристики в карточках товаров Siemens: недостающие атрибуты и расхождения значений.' }
+  { file:'asko-russia-spec-checker.user.js',  name:'ASKO Russia — проверка характеристик', type:'spec',  domain:'asko-russia.ru', desc:'Проверяет характеристики в карточках товаров ASKO: подсвечивает недостающие атрибуты и расхождения значений.' },
+  { file:'asko-russia-words.user.js',         name:'ASKO Russia — слова и термины',        type:'words', domain:'asko-russia.ru', desc:'Подсвечивает иностранные слова и несогласованные термины в контенте сайта ASKO.' },
+  { file:'bitrix-foreign-words.user.js',      name:'Bitrix — иностранные слова',           type:'words', domain:'админка Bitrix', desc:'Подсвечивает иностранные слова в описаниях товаров и страницах в админке Bitrix.' },
+  { file:'gorenje-spec-checker.user.js',      name:'Gorenje — проверка характеристик',     type:'spec',  domain:'gorenje.ru',     desc:'Проверяет характеристики в карточках товаров Gorenje: недостающие атрибуты и расхождения значений.' },
+  { file:'instruction-audit.user.js',         name:'Аудит инструкций',                     type:'audit', domain:'все сайты',      desc:'Проверяет инструкции, прикреплённые к карточкам: находит отсутствующие, битые и устаревшие файлы.' },
+  { file:'kaiser-spec-checker.user.js',       name:'KAISER — проверка характеристик',      type:'spec',  domain:'kaiser.ru',      desc:'Проверяет характеристики в карточках товаров KAISER: недостающие атрибуты и расхождения значений.' },
+  { file:'korting-spec-checker.user.js',      name:'Körting — проверка характеристик',     type:'spec',  domain:'korting.ru',     desc:'Проверяет характеристики в карточках товаров Körting: недостающие атрибуты и расхождения значений.' },
+  { file:'kuppersberg-spec-checker.user.js',  name:'Kuppersberg — проверка характеристик', type:'spec',  domain:'kuppersberg.ru', desc:'Проверяет характеристики в карточках товаров Kuppersberg: недостающие атрибуты и расхождения значений.' },
+  { file:'maunfeld-spec-checker.user.js',     name:'Maunfeld — проверка характеристик',    type:'spec',  domain:'maunfeld.ru',    desc:'Проверяет характеристики в карточках товаров Maunfeld: недостающие атрибуты и расхождения значений.' },
+  { file:'miele-store-words.user.js',         name:'Miele Store — слова и термины',        type:'words', domain:'miele.ru',       desc:'Подсвечивает иностранные слова и лишние термины в контенте магазина Miele.' },
+  { file:'neff-spec-checker.user.js',         name:'NEFF — проверка характеристик',        type:'spec',  domain:'neff.ru',        desc:'Проверяет характеристики в карточках товаров NEFF: недостающие атрибуты и расхождения значений.' },
+  { file:'omoikiri-spec-checker.user.js',     name:'Omoikiri — проверка характеристик',    type:'spec',  domain:'omoikiri.ru',    desc:'Проверяет характеристики в карточках товаров Omoikiri: недостающие атрибуты и расхождения значений.' },
+  { file:'siemens-spec-checker.user.js',      name:'Siemens — проверка характеристик',     type:'spec',  domain:'siemens.ru',     desc:'Проверяет характеристики в карточках товаров Siemens: недостающие атрибуты и расхождения значений.' }
 ];
 
 const TYPE_LABEL = { spec:'Спецификации', words:'Слова', audit:'Аудит' };
 const TYPE_STEPS = {
-  spec:  ['Откройте карточку товара или категорию на сайте домена.','Скрипт подсветит в таблице характеристик缺失缺失缺失'],
+  spec:  ['Откройте карточку товара или категорию на сайте домена.','Скрипт подсветит недостающие и некорректные характеристики.','Наведите курсор на подсветку — появится подсказка с ожидаемым значением.'],
+  words: ['Откройте страницу с текстом на сайте или в админке.','Скрипт подсветит иностранные слова и термины.','Нажмите на подсветку, чтобы увидеть вариант замены.'],
+  audit: ['Запустите аудит из панели на странице списка товаров.','Отчёт покажет отсутствующие и битые инструкции.','Результат можно выгрузить для команды.']
 };
+
+const state = { q:'', type:'all' };
+const grid = document.getElementById('grid');
+const empty = document.getElementById('empty');
+const search = document.getElementById('search');
+const modal = document.getElementById('modal');
+const modalTitle = document.getElementById('modalTitle');
+const modalDomain = document.getElementById('modalDomain');
+const modalBody = document.getElementById('modalBody');
+const modalInstall = document.getElementById('modalInstall');
+
+document.getElementById('totalCount').textContent = SCRIPTS.length;
+
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  const f = btn.dataset.filter;
+  const n = f === 'all' ? SCRIPTS.length : SCRIPTS.filter(s => s.type === f).length;
+  btn.querySelector('.count').textContent = n;
+});
+
+function matches(s){
+  if (state.type !== 'all' && s.type !== state.type) return false;
+  const q = state.q.trim().toLowerCase();
+  if (!q) return true;
+  return [s.name, s.file, s.domain, s.desc].join(' ').toLowerCase().includes(q);
+}
+
+function cardHTML(s){
+  return `
+  <article class="card">
+    <div class="card__head">
+      <h3 class="card__title">${s.name}</h3>
+      <span class="badge badge--${s.type}">${TYPE_LABEL[s.type]}</span>
+    </div>
+    <p class="card__desc">${s.desc}</p>
+    <div class="card__meta">
+      <span>Домен: ${s.domain}</span>
+      <code class="card__file">${s.file}</code>
+    </div>
+    <div class="card__actions">
+      <a class="btn btn--primary" href="${s.file}">Установить / Обновить</a>
+      <button class="btn btn--ghost" data-file="${s.file}">Инструкция</button>
+    </div>
+  </article>`;
+}
+
+function render(){
+  const list = SCRIPTS.filter(matches);
+  grid.innerHTML = list.map(cardHTML).join('');
+  empty.hidden = list.length > 0;
+}
+
+grid.addEventListener('click', e => {
+  const btn = e.target.closest('[data-file]');
+  if (btn) openModal(btn.dataset.file);
+});
+
+function openModal(file){
+  const s = SCRIPTS.find(x => x.file === file);
+  if (!s) return;
+  modalTitle.textContent = s.name;
+  modalDomain.textContent = 'Домен: ' + s.domain;
+  modalBody.innerHTML =
+    `<p>${s.desc}</p><h4>Как пользоваться</h4><ul>` +
+    TYPE_STEPS[s.type].map(li => `<li>${li}</li>`).join('') + `</ul>`;
+  modalInstall.href = s.file;
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeModal(){
+  modal.hidden = true;
+  document.body.style.overflow = '';
+}
+
+modal.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
+
+search.addEventListener('input', () => { state.q = search.value; render(); });
+
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.type = btn.dataset.filter;
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('is-active', b === btn));
+    render();
+  });
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+  state.q = ''; search.value = ''; state.type = 'all';
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('is-active', b.dataset.filter === 'all'));
+  render();
+});
+
+render();
 </script>
 </body>
 </html>
