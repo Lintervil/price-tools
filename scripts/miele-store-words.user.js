@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Miele-store: проверка английских слов
 // @namespace    miele-store-content-check
-// @version      0.20
+// @version      0.21
 // @description  Поиск английских слов: текущая страница, массовая проверка каталога с HTML-подсветкой и CSV (1 строка на товар)
 // @match        *://miele-store.ru/*
 // @match        *://www.miele-store.ru/*
@@ -665,7 +665,7 @@
   function analyzeDoc(doc, path, blocks) {
     const hits = [];
     const found = {};
-    let descText = '';
+    const blockTexts = {};
 
     for (const b of blocks) {
       const roots = getRoots(b, doc);
@@ -677,12 +677,12 @@
       roots.forEach(r => scanElement(r, RAW_ALLOW, tmp, b.id, st, false));
       tmp.forEach(t => hits.push({ block: b.id, word: t.word }));
 
-      // Сохраняем чистый текст описания карточки
-      if (b.id === 'desc' || b.id === 'page') {
-        const textNodes = roots.map(r => (r.textContent || '').trim()).filter(Boolean);
-        if (textNodes.length && (!descText || b.id === 'desc')) {
-          descText = textNodes.join('\n\n');
-        }
+      const textNodes = roots
+        .map(r => (r.textContent || '').replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+
+      if (textNodes.length) {
+        blockTexts[b.id] = textNodes.join(' ');
       }
     }
 
@@ -693,7 +693,8 @@
       title: h1 ? h1.textContent.trim() : path,
       hits,
       found,
-      descText,
+      blockTexts,
+      descText: blockTexts.desc || blockTexts.page || Object.values(blockTexts)[0] || '',
     };
   }
 
@@ -795,7 +796,7 @@
           try {
             products[i] = analyzeDoc(await fetchDoc(location.origin + path), path, blocks);
           } catch (e) {
-            products[i] = { url: path, title: path, hits: [], found: {}, descText: '', error: e.message };
+            products[i] = { url: path, title: path, hits: [], found: {}, blockTexts: {}, descText: '', error: e.message };
             errors.push(path + ': ' + e.message);
           }
 
@@ -946,25 +947,37 @@
     if (!rep) return;
 
     const q = v => '"' + String(v || '').replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"';
-    const names = Object.fromEntries(rep.blocks.map(b => [b.id, b.name]));
     const allow = getAllow();
 
-    const headers = ['Страница', 'Название', 'Проверенные блоки', 'Найденные слова', 'Текст описания'];
+    const headers = ['Страница', 'Название', 'Полный текст блока'];
     const rows = [headers.map(q).join(';')];
 
+    const seenUrls = new Set();
+
     rep.products.forEach(p => {
+      if (seenUrls.has(p.url)) return;
+
       const vh = visibleHits(p, allow);
       if (!vh.length) return; // Только товары с замечаниями
 
-      const wordsFormatted = formatWordsSummary(vh);
-      const blockNames = [...new Set(vh.map(h => names[h.block] || h.block))].join(', ');
+      seenUrls.add(p.url);
+
+      const blockIdsWithHits = [...new Set(vh.map(h => h.block))];
+      let fullBlockText = '';
+
+      if (p.blockTexts) {
+        fullBlockText = blockIdsWithHits
+          .map(id => p.blockTexts[id])
+          .filter(Boolean)
+          .join(' | ');
+      } else {
+        fullBlockText = p.descText || '';
+      }
 
       rows.push([
         location.origin + p.url,
         p.title,
-        blockNames,
-        wordsFormatted,
-        p.descText || '',
+        fullBlockText,
       ].map(q).join(';'));
     });
 
