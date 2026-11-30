@@ -1,9 +1,11 @@
 // ==UserScript==
 // @name         Kaiser: сверка характеристик (kaiser-store ↔ kaiser.ru & kaiser-olan.de)
 // @namespace    kaiser-store.spec-checker
-// @version      2.3.0
-// @description  Сверка характеристик kaiser-store.ru с kaiser.ru и kaiser-olan.de: DE-словарь названий, умляуты, перевод немецких значений под оригиналом
+// @version      2.4.0
+// @description  Сверка характеристик kaiser-store.ru с kaiser.ru и kaiser-olan.de: точный подбор модификаций, перевод DE, разбор конфорок и списков программ
 // @author       internal
+// @updateURL    https://lintervil.github.io/price-tools/scripts/kaiser-spec-checker.user.js
+// @downloadURL  https://lintervil.github.io/price-tools/scripts/kaiser-spec-checker.user.js
 // @match        https://kaiser-store.ru/*
 // @match        https://www.kaiser-store.ru/*
 // @match        https://kaiser.ru/*
@@ -26,7 +28,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '2.3.0';
+    const SCRIPT_VERSION = '2.4.0';
     const RU_ORIGIN = 'https://kaiser.ru';
     const DE_ORIGIN = 'https://kaiser-olan.de';
     const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -48,7 +50,9 @@
         ['nischenmasse', 'размеры ниши'], ['einbaumasse', 'размеры ниши'],
         ['netzspannung', 'напряжение'], ['spannung', 'напряжение'],
         ['netzfrequenz', 'частота'], ['frequenz', 'частота'],
-        ['bruttovolumen', 'объем'], ['garraumvolumen', 'объем'], ['volumen', 'объем'], ['inhalt', 'объем'],
+        ['bruttovolumen', 'общий объем'], ['nutzinhalt', 'полезный объем'], ['garraumvolumen', 'объем рабочей камеры'],
+        ['gefrierteil', 'объем морозильной камеры'], ['gefrierfach', 'объем морозильной камеры'],
+        ['kuehlteil', 'объем холодильной камеры'],
         ['mikrowellenleistung', 'мощность свч'], ['grillleistung', 'мощность гриля'], ['heissluftleistung', 'мощность конвекции'],
         ['gesamtanschlusswert', 'мощность подключения'], ['anschlusswert', 'мощность подключения'],
         ['leistungsaufnahme', 'мощность подключения'], ['energieverbrauch', 'энергопотребление'],
@@ -59,8 +63,9 @@
         ['zeitschaltuhr', 'таймер'], ['restzeitanzeige', 'таймер'], ['timer', 'таймер'],
         ['drehteller', 'блюдо'], ['kombirost', 'решетка'], ['rost', 'решетка'],
         ['garraum', 'материал рабочей камеры'], ['tuergriff', 'открывание'], ['tueranschlag', 'сторона открывания двери'],
-        ['produktlinie', 'коллекция'], ['kollektion', 'коллекция'], ['ausfuehrung', 'цвет'], ['farbe', 'цвет'],
-        ['geraetetyp', 'тип'], ['mikrowellentyp', 'тип'], ['backofentyp', 'тип'], ['bauform', 'тип'], ['typ', 'тип'],
+        ['produktlinie', 'коллекция'], ['kollektion', 'коллекция'], ['farbe', 'цвет'],
+        ['bauform', 'тип монтажа'],
+        ['geraetetyp', 'тип прибора'], ['mikrowellentyp', 'тип прибора'], ['backofentyp', 'тип прибора'], ['typ', 'тип прибора'],
         ['nettogewicht', 'вес нетто'], ['bruttogewicht', 'вес брутто'], ['gewicht', 'вес'],
         ['kindersicherung', 'блокировка от детей'], ['energiequelle', 'источник энергии'],
         ['energieeffizienzklasse', 'класс энергоэффективности'],
@@ -68,7 +73,6 @@
         ['garantie', 'гарантия'], ['herstellungsland', 'страна-производитель'], ['ursprungsland', 'страна-производитель']
     ];
 
-    // ===== v2.3.0: перевод немецких значений (важен порядок: длинное раньше короткого) =====
     const DE_TR_PHRASES = [
         ['Vollelektronische Touch control Schaltuhr mit Programmiereinheit', 'полностью электронный таймер Touch control с блоком программирования'],
         ['Elektronische Steuerung über Touch control Bedienung', 'электронное управление сенсорными кнопками Touch control'],
@@ -76,6 +80,14 @@
         ['Elektronische FullTouch-Bedienung mit Drehknebel', 'электронное управление FullTouch с поворотной ручкой'],
         ['Elektronische FullTouch-Bedienung', 'электронное управление FullTouch'],
         ['FullTouch-Bedienung', 'управление FullTouch'],
+        ['Siebträger-Espressomaschine 3 in 1', 'рожковая эспрессо-кофемашина 3 в 1'],
+        ['Siebträger-Espressomaschine', 'рожковая эспрессо-кофемашина'],
+        ['Vollintegrierter Geschirrspüler', 'полновстраиваемая посудомоечная машина'],
+        ['Teilintegrierter Geschirrspüler', 'частично встраиваемая посудомоечная машина'],
+        ['Moiré Scratch Guard (Anti Scratch) Glaskeramik', 'матовая стеклокерамика с защитой от царапин Moiré Scratch Guard'],
+        ['Moire Scratch Guard (Anti Scratch) Glaskeramik', 'матовая стеклокерамика с защитой от царапин Moiré Scratch Guard'],
+        ['Moiré Scratch Guard', 'матовая поверхность с защитой от царапин Moiré Scratch Guard'],
+        ['Moire Scratch Guard', 'матовая поверхность с защитой от царапин Moiré Scratch Guard'],
         ['Schwarzes Glas / Dekor', 'черное стекло / декор'],
         ['Schwarzes Glas', 'черное стекло'],
         ['massives Metall Bronze', 'массивный металл бронза'],
@@ -99,6 +111,32 @@
         ['Verpackungsmaße', 'габариты упаковки'],
         ['Gerätemaße', 'габариты прибора'],
         ['Multifunktionsgerät', 'многофункциональный прибор'],
+        ['Weinkühlschrank', 'винный шкаф'],
+        ['Weintemperierschrank', 'винный шкаф'],
+        ['Kaminhaube', 'каминная (купольная) вытяжка'],
+        ['Wandhaube', 'настенная вытяжка'],
+        ['Inselhaube', 'островная вытяжка'],
+        ['Flachschirmhaube', 'вытяжка с выдвижным экраном'],
+        ['Lüfterbaustein', 'встраиваемая вытяжка'],
+        ['Vollintegriert', 'полновстраиваемая'],
+        ['Teilintegriert', 'частично встраиваемая'],
+        ['Freistehend', 'отдельностоящий'],
+        ['Einbaugerät', 'встраиваемый прибор'],
+        ['Unabhängig', 'независимая (автономная)'],
+        ['Power-Funktion', 'режим повышенной мощности Power'],
+        ['Gefrorenes Gemüse', 'замороженные овощи'],
+        ['Frisches Gemüse', 'свежие овощи'],
+        ['Kartoffeln', 'картофель'],
+        ['Geflügel', 'птица'],
+        ['Fleisch', 'мясо'],
+        ['Fisch', 'рыба'],
+        ['Popcorn', 'попкорн'],
+        ['Pizza', 'пицца'],
+        ['Milchaufschäumer', 'капучинатор'],
+        ['Kaffeepads', 'чалды (кофейные таблетки)'],
+        ['Machkaffee', 'молотый кофе'],
+        ['Mahlkaffee', 'молотый кофе'],
+        ['Kapseln', 'капсулы'],
         ['LED-Display', 'светодиодный дисплей'],
         ['LED Betriebsanzeige', 'светодиодный индикатор работы'],
         ['Digitale Betriebsanzeige', 'цифровой индикатор работы'],
@@ -135,6 +173,9 @@
         ['Bedienung', 'управление'],
         ['Beleuchtung', 'освещение'],
         ['Sonderfunktionen', 'специальные функции'],
+        ['Glaskeramik', 'стеклокерамика'],
+        ['Induktion', 'индукционная'],
+        ['Gusseisen', 'чугун'],
         ['Garraum', 'рабочая камера'],
         ['Edelstahl', 'нержавеющая сталь'],
         ['Quarzgrill', 'кварцевый гриль'],
@@ -169,6 +210,7 @@
         ['ja', 'да / есть'],
         ['nein', 'нет'],
         ['mit', 'с'],
+        ['für', 'для'],
         ['und', 'и'],
         ['oder', 'или'],
         ['über', 'через'],
@@ -180,6 +222,7 @@
         ['cm', 'см'],
         ['kg', 'кг'],
         ['Hz', 'Гц'],
+        ['kW', 'кВт'],
         ['W', 'Вт'],
         ['V', 'В'],
         ['L', 'л']
@@ -190,7 +233,7 @@
     function translateDe(val) {
         const s = String(val || '').trim();
         if (!s || s === '—') return '';
-        if (/^[\d\s.,×xX\-–—+\/()]+$/.test(s)) return ''; // чистые числа/габариты не переводим
+        if (/^[\d\s.,×xX\-–—+\/()]+$/.test(s)) return '';
         let out = s;
         for (const [from, to] of DE_TR_PHRASES) {
             const re = from.length <= 4 ? new RegExp('\\b' + escRe(from) + '\\b', 'gi') : new RegExp(escRe(from), 'gi');
@@ -271,6 +314,10 @@
         if (/встраиваем|einbau|vollintegriert/.test(l)) return 'встраиваемая';
         if (/отдельностоящ|freistehend/.test(l)) return 'отдельностоящий';
         if (/инвертор|inverter/.test(l)) return 'инверторный';
+        if (/kaminhaube|каминн|купольн/.test(l)) return 'купольная';
+        if (/unabhaengig|unabhängig|независим/.test(l)) return 'независимая';
+        if (/siebtraeger|siebträger|рожков/.test(l)) return 'рожковая';
+        if (/weinkuehlschrank|weinkühlschrank|винный шкаф/.test(l)) return 'винный шкаф';
         return l;
     }
 
@@ -349,6 +396,120 @@
         return null;
     }
 
+    // ===== Разбор конфорок (исправление п. 3: без дублирования на все строки) =====
+    function zoneDirectionTokens(text) {
+        const k = normKey(text);
+        const tokens = [];
+        if (/(?:^|[^а-яa-z])(?:передн[а-я]*|ближн[а-я]*|vorne|front)(?:[^а-яa-z]|$)/.test(k)) tokens.push('front');
+        if (/(?:^|[^а-яa-z])(?:задн[а-я]*|дальн[а-я]*|hinten|rear|back)(?:[^а-яa-z]|$)/.test(k)) tokens.push('back');
+        if (/(?:^|[^а-яa-z])(?:центральн[а-я]*|средн[а-я]*|mitte|zentral|center)(?:[^а-яa-z]|$)/.test(k)) tokens.push('center');
+        if (/(?:^|[^а-яa-z])(?:прав[а-я]*|rechts|right)(?:[^а-яa-z]|$)/.test(k) && !/управлени|справа|направлени/.test(k)) tokens.push('right');
+        if (/(?:^|[^а-яa-z])(?:лев[а-я]*|links|left)(?:[^а-яa-z]|$)/.test(k)) tokens.push('left');
+        return tokens;
+    }
+
+    function splitBurnerSegments(rawText) {
+        const s = String(rawText || '').replace(/\u00a0/g, ' ').trim();
+        if (!s) return [];
+        return s
+            .split(/\n|;|(?=\b\d+\s*[×xх]\s*Ø)|(?=(?<!\d\s*[×xх]\s*)Ø\s*\d)/i)
+            .map(part => part.replace(/\s+/g, ' ').trim())
+            .filter(part => part.length >= 4 && /\d/.test(part));
+    }
+
+    function extractBurnerInfo(specsMap, nameOurs, oursVal) {
+        const ourDirs = zoneDirectionTokens(nameOurs);
+        if (!ourDirs.length) return null;
+
+        // 1. Сначала ищем точное совпадение позиции среди отдельных ключей
+        for (const [k, v] of Object.entries(specsMap)) {
+            const kDirs = zoneDirectionTokens(k);
+            if (kDirs.length && kDirs.length === ourDirs.length && ourDirs.every(d => kDirs.includes(d))) {
+                return v;
+            }
+        }
+
+        // 2. Если на оф. сайте конфорки даны одной общей строкой (Описание конфорок / Kochzonen):
+        // если у нас стоит «Нет» — не дублируем общий список в пустые строки!
+        if (!oursVal || isNo(oursVal) || oursVal === '—') return null;
+
+        const combined = specsMap['Описание конфорок'] || specsMap['Kochzonen'] || '';
+        if (!combined) return null;
+
+        const segments = splitBurnerSegments(combined);
+        if (!segments.length) return combined;
+
+        const isDiameterRow = /\(\s*(?:см|мм|cm|mm)\s*\)|диаметр/i.test(nameOurs);
+        const ourNums = parseAllNumbers(oursVal);
+
+        if (ourNums.length) {
+            const hit = segments.find(seg => {
+                if (isDiameterRow) {
+                    const dm = seg.match(/Ø\s*(\d+(?:[.,]\d+)?)/i);
+                    if (!dm) return false;
+                    let d = Number(dm[1].replace(',', '.'));
+                    if (d >= 100) d = d / 10;
+                    return ourNums.some(on => {
+                        const oNorm = on >= 100 ? on / 10 : on;
+                        return Math.abs(d - oNorm) < 1.0;
+                    });
+                } else {
+                    const segWithoutDiam = seg.replace(/Ø\s*\d+(?:[.,]\d+)?\s*(?:см|мм|cm|mm)?/gi, '');
+                    const segNums = parseAllNumbers(segWithoutDiam).map(n => n >= 100 ? n / 1000 : n);
+                    return ourNums.some(on => {
+                        const oNorm = on >= 100 ? on / 1000 : on;
+                        return segNums.some(sn => Math.abs(sn - oNorm) < 0.15);
+                    });
+                }
+            });
+            if (hit) return hit;
+        }
+
+        return null;
+    }
+
+    // ===== Словарь программ и специальных функций (исправление п. 5 и 7) =====
+    const PROGRAM_SYNONYMS = [
+        ['авто', ['авто', 'auto', 'автоматическая', 'автоматический']],
+        ['бережная', ['бережная', 'деликатная', 'glas', 'fein', 'delicate']],
+        ['быстрая', ['быстрая', 'экспресс', 'kurz', 'rapid', 'quick', '30 мин']],
+        ['интенсивная', ['интенсивная', 'intensiv', 'intensive']],
+        ['нормальная', ['нормальная', 'стандартная', 'универсальная', 'normal', 'universal']],
+        ['1 час', ['1 час', 'один час', '60 мин', '1 h', '1 stunde', '1 час']],
+        ['предварительная мойка', ['предварительная мойка', 'замачивание', 'ополаскивание', 'vorspuelen', 'vorspülen', 'pre-wash', 'rinse']],
+        ['экономичная', ['экономичная', 'эко', 'eco', 'spar']],
+        ['стекло', ['стекло', 'хрусталь', 'glas', 'glass']],
+        ['мясо', ['мясо', 'fleisch', 'meat', 'говядина', 'свинина']],
+        ['птица', ['птица', 'гефлюгель', 'gefluegel', 'geflügel', 'курица', 'poultry']],
+        ['рыба', ['рыба', 'фиш', 'fisch', 'fish']],
+        ['картошка', ['картошка', 'картофель', 'kartoffeln', 'potatoes']],
+        ['пицца', ['пицца', 'pizza']],
+        ['овощи', ['овощи', 'свежие овощи', 'замороженные овощи', 'gemuese', 'gemüse', 'vegetables']],
+        ['каша', ['каша', 'крупа', 'brei', 'gruetze', 'grütze', 'porridge']],
+        ['попкорн', ['попкорн', 'popcorn']],
+        ['жидкости', ['жидкости', 'напитки', 'вода', 'fluessigkeiten', 'flüssigkeiten', 'getraenke', 'getränke', 'beverages', 'liquids']],
+        ['размораживание', ['размораживание', 'разморозка', 'auftauen', 'defrost']]
+    ];
+
+    function findProgramGroup(labelNorm) {
+        for (const [canon, variants] of PROGRAM_SYNONYMS) {
+            if (variants.some(v => labelNorm === normKey(v))) return { canon, variants };
+        }
+        return null;
+    }
+
+    function collectOfficialProgramTexts(specsMap) {
+        const listKeys = ['перечень программ', 'специальные функции', 'программы', 'автопрограммы', 'автоматические программы', 'sonderfunktionen', 'automatikprogramme', 'programme', 'programs'];
+        const found = [];
+        for (const [k, v] of Object.entries(specsMap)) {
+            const kn = normKey(k);
+            if (listKeys.some(lk => kn.includes(lk)) && !kn.includes('количество') && !kn.includes('anzahl')) {
+                found.push(v);
+            }
+        }
+        return found.join('; ');
+    }
+
     const SMART_RULES = [
         {
             id: 'height',
@@ -404,18 +565,186 @@
             }
         },
         {
-            id: 'volume',
-            matchOurs: k => k.includes('объем') || k.includes('объём') || k.includes('вместимость'),
+            // п. 8, 9: Объем морозильной камеры ищет СТРОГО морозильное отделение (не общий объем!)
+            id: 'freezer_volume',
+            matchOurs: k => (k.includes('объем') || k.includes('объём')) && k.includes('морозил'),
             extract: s => {
                 for (const [k, v] of Object.entries(s)) {
                     const kn = normKey(k);
-                    if (kn.includes('объем') || kn.includes('объём') || kn.includes('volumen') || kn.includes('inhalt') || kn.includes('вместимость')) return v;
+                    if (kn.includes('морозил') || kn.includes('gefrier') || kn.includes('freezer')) return v;
+                }
+                return null;
+            },
+            compare: (a, b) => {
+                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
+                if (na != null && nb != null) return Math.abs(na - nb) < 5;
+                return null;
+            }
+        },
+        {
+            // п. 8: Объем холодильной камеры ищет СТРОГО холодильное отделение
+            id: 'fridge_volume',
+            matchOurs: k => (k.includes('объем') || k.includes('объём')) && k.includes('холодильн'),
+            extract: s => {
+                for (const [k, v] of Object.entries(s)) {
+                    const kn = normKey(k);
+                    if (kn.includes('холодильн') || kn.includes('kuehl') || kn.includes('fridge')) return v;
+                }
+                return null;
+            },
+            compare: (a, b) => {
+                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
+                if (na != null && nb != null) return Math.abs(na - nb) < 5;
+                return null;
+            }
+        },
+        {
+            // п. 8, 9: Вместимость бутылок — только по бутылкам, не по литрам
+            id: 'bottle_capacity',
+            matchOurs: k => k.includes('бутыл'),
+            extract: s => {
+                for (const [k, v] of Object.entries(s)) {
+                    const kn = normKey(k);
+                    if (kn.includes('бутыл') || kn.includes('flaschen') || kn.includes('bottle')) return v;
+                }
+                return null;
+            },
+            compare: (a, b) => {
+                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
+                if (na != null && nb != null) return Math.abs(na - nb) < 1;
+                return null;
+            }
+        },
+        {
+            // п. 8: Вместимость банок — только по банкам, не по литрам
+            id: 'can_capacity',
+            matchOurs: k => k.includes('банк'),
+            extract: s => {
+                for (const [k, v] of Object.entries(s)) {
+                    const kn = normKey(k);
+                    if (kn.includes('банк') || kn.includes('dosen')) return v;
+                }
+                return null;
+            },
+            compare: (a, b) => {
+                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
+                if (na != null && nb != null) return Math.abs(na - nb) < 1;
+                return null;
+            }
+        },
+        {
+            id: 'dishwasher_capacity',
+            matchOurs: k => k.includes('вместимость') && (k.includes('комплект') || k.includes('посуд')),
+            extract: s => {
+                for (const [k, v] of Object.entries(s)) {
+                    const kn = normKey(k);
+                    if (kn.includes('вместимость') || kn.includes('комплект') || kn.includes('massgedecke')) return v;
+                }
+                return null;
+            },
+            compare: (a, b) => {
+                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
+                if (na != null && nb != null) return Math.abs(na - nb) < 1;
+                return null;
+            }
+        },
+        {
+            id: 'total_volume',
+            matchOurs: k => (k.includes('объем') || k.includes('объём')) && !k.includes('морозил') && !k.includes('холодильн'),
+            extract: s => {
+                for (const [k, v] of Object.entries(s)) {
+                    const kn = normKey(k);
+                    if (kn.includes('морозил') || kn.includes('холодильн') || kn.includes('gefrier') || kn.includes('kuehl')) continue;
+                    if (kn.includes('объем') || kn.includes('объём') || kn.includes('volumen') || kn.includes('inhalt')) return v;
                 }
                 return null;
             },
             compare: (a, b) => {
                 const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
                 if (na && nb) return Math.abs(na - nb) < 15;
+                return null;
+            }
+        },
+        {
+            // п. 2: Дизайн ДОМИНО не должен цеплять общую коллекцию «Дизайн»
+            id: 'domino_design',
+            matchOurs: k => k.includes('домино'),
+            extract: s => {
+                for (const [k, v] of Object.entries(s)) {
+                    const full = normKey(k + ' ' + v);
+                    if (full.includes('домино') || full.includes('domino')) return v;
+                }
+                return null;
+            },
+            compare: (a, b) => (isYes(a) && Boolean(b) && !isNo(b)) || (isNo(a) && isNo(b)) || null
+        },
+        {
+            // п. 6: Тип кофе для кофемашин
+            id: 'coffee_type',
+            matchOurs: k => k === 'тип кофе' || k.includes('используемый кофе'),
+            extract: s => {
+                for (const [k, v] of Object.entries(s)) {
+                    const kn = normKey(k);
+                    if (kn.includes('тип кофе') || kn.includes('используемый кофе') || kn.includes('kaffeeart')) return v;
+                }
+                for (const v of Object.values(s)) {
+                    const vn = normKey(v);
+                    if (vn.includes('machkaffee') || vn.includes('mahlkaffee') || vn.includes('kapseln') || vn.includes('kaffeepads')) return v;
+                }
+                return null;
+            },
+            compare: (a, b) => {
+                const items = splitSubItems(a);
+                if (!items.length) return null;
+                const mapWord = w => {
+                    const l = normKey(w);
+                    if (l.includes('молот')) return /молот|machkaffee|mahlkaffee|pulver/.test(normKey(b));
+                    if (l.includes('капсул')) return /капсул|kapsel|nespresso|dolce gusto/.test(normKey(b));
+                    if (l.includes('чалд')) return /чалд|pad/.test(normKey(b));
+                    if (l.includes('зерн')) return /зерн|bohn/.test(normKey(b));
+                    return itemMatchesText(w, b);
+                };
+                return items.every(mapWord);
+            }
+        },
+        {
+            // п. 5, 7: Отдельные строки программ в сравнении (Авто, Бережная, Рыба, Картошка и т.д.)
+            id: 'program_item',
+            matchOurs: k => Boolean(findProgramGroup(k)),
+            extract: (s, nameOurs) => {
+                const group = findProgramGroup(normKey(nameOurs));
+                if (!group) return null;
+                const progText = collectOfficialProgramTexts(s);
+                if (!progText) return null;
+                const pNorm = normKey(progText);
+                const present = group.variants.some(v => pNorm.includes(normKey(v)));
+                return present ? `да (в перечне: ${progText})` : `нет в перечне (${progText})`;
+            },
+            compare: (a, b) => {
+                const offHas = /^да\b/i.test(String(b || '').trim());
+                if (isYes(a)) return offHas;
+                if (isNo(a)) return !offHas;
+                return null;
+            }
+        },
+        {
+            id: 'programs_count',
+            matchOurs: k => k === 'количество программ' || k === 'количество программ мойки' || k === 'количество автоматических программ',
+            extract: s => {
+                for (const [k, v] of Object.entries(s)) {
+                    const kn = normKey(k);
+                    if ((kn === 'количество программ' || kn === 'количество программ мойки' || kn === 'anzahl der programme' || kn === 'anzahl der automatikprogramme')) return v;
+                }
+                const progText = collectOfficialProgramTexts(s);
+                if (progText) {
+                    const items = splitSubItems(progText);
+                    if (items.length >= 2) return `${items.length} (по перечню: ${progText})`;
+                }
+                return null;
+            },
+            compare: (a, b) => {
+                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
+                if (na != null && nb != null) return Math.abs(na - nb) < 0.1;
                 return null;
             }
         },
@@ -442,7 +771,7 @@
             matchOurs: k => k.includes('частота'),
             extract: s => {
                 for (const [k, v] of Object.entries(s)) {
-                    if (normKey(k).includes('frequenz')) return v;
+                    if (normKey(k).includes('frequenz') || normKey(k).includes('частота')) return v;
                 }
                 return null;
             },
@@ -461,28 +790,18 @@
                 const wantDish = no.includes('блюдо') || no.includes('тарелка');
                 for (const [k, v] of Object.entries(s)) {
                     const kn = normKey(k);
-                    if (wantDish && kn.includes('drehteller')) return v;
-                    if (!wantDish && (kn.includes('kombirost') || kn.includes('rost'))) return v;
+                    if (wantDish && (kn.includes('drehteller') || kn.includes('блюдо') || kn.includes('тарелк'))) return v;
+                    if (!wantDish && (kn.includes('kombirost') || kn === 'rost' || kn.includes('решетк'))) return v;
                 }
                 return null;
             },
             compare: (a, b) => (isYes(a) && Boolean(b) && !isNo(b)) || (isNo(a) && isNo(b)) || null
         },
         {
+            // п. 3: Конфорки без повторения на чужие и отсутствующие строки
             id: 'burners_power_range',
-            matchOurs: k => k.includes('передняя') || k.includes('задняя') || k.includes('правая') || k.includes('левая') || k.includes('центральная'),
-            extract: (s, nameOurs) => {
-                const no = normKey(nameOurs);
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (no.includes('передняя') && (kn.includes('vorne') || kn.includes('передняя') || kn.includes('ближняя'))) return v;
-                    if (no.includes('задняя') && (kn.includes('hinten') || kn.includes('задняя') || kn.includes('дальняя'))) return v;
-                    if (no.includes('центральная') && (kn.includes('mitte') || kn.includes('zentral') || kn.includes('центральная'))) return v;
-                    if (no.includes('правая') && (kn.includes('rechts') || kn.includes('правая'))) return v;
-                    if (no.includes('левая') && (kn.includes('links') || kn.includes('левая'))) return v;
-                }
-                return s['Описание конфорок'] || s['Kochzonen'] || null;
-            },
+            matchOurs: k => zoneDirectionTokens(k).length > 0 && !k.includes('открыван'),
+            extract: (s, nameOurs, oursVal) => extractBurnerInfo(s, nameOurs, oursVal),
             compare: (a, b) => {
                 const numsA = parseAllNumbers(a), numsB = parseAllNumbers(b);
                 if (numsA.length && numsB.length) return numsA.some(x => numsB.some(y => Math.abs(x - y) < 0.15));
@@ -533,31 +852,44 @@
         }
     ];
 
-    function extractOfficialValue(nameOurs, specsMap) {
+    const GENERIC_SINGLE_KEYS = new Set(['тип', 'дизайн', 'цвет', 'материал', 'объем', 'объём', 'мощность', 'вес', 'размер', 'класс', 'система', 'количество', 'функция', 'режим', 'управление']);
+
+    function extractOfficialValue(nameOurs, specsMap, oursVal) {
         if (!specsMap || !Object.keys(specsMap).length) return null;
         const normOurs = normKey(nameOurs);
 
         const rule = SMART_RULES.find(r => r.matchOurs(normOurs));
         if (rule) {
-            const v = rule.extract(specsMap, nameOurs);
+            const v = rule.extract(specsMap, nameOurs, oursVal);
             if (v) return { val: v, rule };
+            return null;
         }
 
+        // 1. Точное совпадение нормализованного названия
         for (const [k, v] of Object.entries(specsMap)) {
             if (normKey(k) === normOurs) return { val: v, rule: null };
         }
 
-        for (const [k, v] of Object.entries(specsMap)) {
-            const kn = normKey(k);
-            if (kn.length >= 4 && (kn.includes(normOurs) || normOurs.includes(kn))) return { val: v, rule: null };
+        // 2. Частичное совпадение только для специфичных многословных ключей (не общих слов вроде «тип» или «дизайн»)
+        if (!GENERIC_SINGLE_KEYS.has(normOurs)) {
+            for (const [k, v] of Object.entries(specsMap)) {
+                const kn = normKey(k);
+                if (GENERIC_SINGLE_KEYS.has(kn)) continue;
+                if (kn.length >= 5 && (kn.includes(normOurs) || normOurs.includes(kn))) return { val: v, rule: null };
+            }
         }
 
+        // 3. Немецкий словарь ключей (строго без ложного захвата подстрок для общих слов)
         const aliasHits = [];
         for (const [k, v] of Object.entries(specsMap)) {
             const kn = normKey(k);
             for (const [frag, alias] of DE_KEY_MAP) {
                 if (kn.includes(frag)) {
-                    if (normOurs === alias || normOurs.includes(alias) || (alias.includes(normOurs) && normOurs.length >= 6)) aliasHits.push(v);
+                    if (normOurs === alias) {
+                        aliasHits.push(v);
+                    } else if (!GENERIC_SINGLE_KEYS.has(alias) && (normOurs.includes(alias) || (alias.includes(normOurs) && normOurs.length >= 6))) {
+                        aliasHits.push(v);
+                    }
                     break;
                 }
             }
@@ -574,8 +906,13 @@
     function smartCompareValues(oursVal, offVal, rule) {
         if (!oursVal || !offVal || offVal === '—' || oursVal === '—') return { status: 'only_one', subItems: null };
 
+        if (rule && rule.id === 'program_item' && rule.compare) {
+            const res = rule.compare(oursVal, offVal);
+            if (res !== null) return { status: res ? 'ok' : 'diff', subItems: null };
+        }
+
         const subItemsOurs = splitSubItems(oursVal);
-        if (subItemsOurs.length > 1) {
+        if (subItemsOurs.length > 1 && !(rule && (rule.id === 'burners_power_range' || rule.id === 'coffee_type'))) {
             const marks = subItemsOurs.map(item => ({ text: item, ok: itemMatchesText(item, offVal) }));
             const passed = marks.filter(m => m.ok).length;
             const status = passed === marks.length ? 'ok' : (passed > 0 ? 'partial' : 'diff');
@@ -603,8 +940,8 @@
     function compareAll(oursSpecs, ruSpecs, deSpecs) {
         const rows = [];
         for (const [name, valOurs] of Object.entries(oursSpecs)) {
-            const ruExt = extractOfficialValue(name, ruSpecs);
-            const deExt = extractOfficialValue(name, deSpecs);
+            const ruExt = extractOfficialValue(name, ruSpecs, valOurs);
+            const deExt = extractOfficialValue(name, deSpecs, valOurs);
             const valRu = ruExt ? ruExt.val : null;
             const valDe = deExt ? deExt.val : null;
             const rule = (ruExt && ruExt.rule) || (deExt && deExt.rule);
@@ -638,16 +975,28 @@
         try { GM_setClipboard(s, 'text'); } catch (e) { navigator.clipboard && navigator.clipboard.writeText(s); }
     }
 
+    // ===== Полное извлечение артикула с индексами (EM Sil Eco, U 88 XL EM, FI AD и др.) =====
+    const STOP_MODEL_WORDS = /^(kaiser|духов\w*|шкаф\w*|панел\w*|плит\w*|вытяж\w*|холод\w*|посуд\w*|стир\w*|суш\w*|кофем\w*|микров\w*|винн\w*|open|foto|side|by|retro|modern|avantgarde|empire|classico|simplicity|la|perle|noire|belle|epoque)$/i;
+
     function extractModel(text) {
         let s = String(text || '').replace(/https?:\/\/[^\s]+/gi, ' ').replace(/\.html?/gi, ' ');
         try { s = decodeURIComponent(s); } catch (e) {}
-        const sMatch = s.match(/\b(S\s*\d{2}\s*[A-Z]{1,2}\s*\d{2,4}(?:\s+[A-Z0-9]+)?)\b/i);
-        if (sMatch) return sMatch[1].replace(/\s+/g, ' ').toUpperCase().trim();
-        const m = s.match(/\b([A-ZА-Я]{1,4})\s*[-_]?\s*(\d{2,5}[A-ZА-Я0-9]*)(?:\s+([A-Za-zА-Яа-я0-9]{1,8}))?/i);
+
+        // Посудомойки вида S 60 U 88 XL EM / S 45 I 60 XL
+        const sMatch = s.match(/\b(S\s*\d{2}\s*[A-ZА-Я]{1,2}\s*\d{2,4}(?:\s+[A-Za-zА-Яа-я0-9]{1,8}){0,3})\b/i);
+        if (sMatch) {
+            const parts = sMatch[1].trim().split(/\s+/).filter(w => !STOP_MODEL_WORDS.test(w));
+            return latinize(parts.join(' ')).toUpperCase().trim();
+        }
+
+        // Остальные приборы: A 6315 EM Sil Eco, KCT 4795 FI AD, KA 2005 EM, KS 80420 RS, EM 2510
+        const m = s.match(/\b([A-ZА-Я]{1,4})\s*[-_]?\s*(\d{2,5}[A-ZА-Я0-9]*)((?:\s+[A-Za-zА-Яа-я0-9]{1,8}){0,4})/i);
         if (m) {
-            let res = `${latinize(m[1]).toUpperCase()} ${latinize(m[2]).toUpperCase()}`;
-            if (m[3] && !/kaiser|духов|шкаф|панел|плит|вытяж|open|foto|side|by|retro|modern|avantgarde/i.test(m[3])) res += ' ' + latinize(m[3]).toUpperCase();
-            return res.trim();
+            const head = `${latinize(m[1]).toUpperCase()} ${latinize(m[2]).toUpperCase()}`;
+            const tailWords = (m[3] || '').trim().split(/\s+/)
+                .filter(w => w && !STOP_MODEL_WORDS.test(w))
+                .map(w => latinize(w).toUpperCase());
+            return [head, ...tailWords].join(' ').trim();
         }
         return '';
     }
@@ -655,6 +1004,57 @@
     function modelKey(m) {
         try { m = decodeURIComponent(m); } catch (e) {}
         return String(latinize(m) || '').toUpperCase().replace(/[^A-Z0-9]+/g, '');
+    }
+
+    function modelTokens(m) {
+        try { m = decodeURIComponent(m); } catch (e) {}
+        return String(latinize(m) || '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+    }
+
+    // Оценка релевантности найденного товара (исправление п. 4 и 7: выбор правильной модификации/цвета)
+    function scoreCandidate(candidateText, targetModel, oursSpecs) {
+        const candKey = modelKey(candidateText);
+        const targKey = modelKey(targetModel);
+        const targTokens = modelTokens(targetModel);
+        const digits = (targetModel.match(/\d{2,5}/) || [''])[0];
+        if (digits && !candKey.includes(digits)) return -100;
+
+        let score = 0;
+        if (targKey && candKey.includes(targKey)) score += 100;
+
+        // Проверяем индексы модификации/цвета (EM, SIL, ELF, BE, XL, AD, RS, W, B, S, IX и т.д.)
+        const variantTokens = targTokens.filter(t => !/^\d+$/.test(t) && t.length >= 1);
+        variantTokens.forEach(tok => {
+            if (candKey.includes(tok)) score += 18;
+        });
+
+        // Штрафуем за чужие цветовые индексы
+        const exclusiveVariants = [
+            { tok: 'SIL', conflict: /\bELF\b|слонов|elfenbein|ivory|\bBE\b|бежев/i },
+            { tok: 'ELF', conflict: /\bSIL\b|антрац|anthrazit|черн|schwarz|black/i },
+            { tok: 'EM',  conflict: /\bW\b|\bB\b|бел|weiss/i },
+        ];
+        exclusiveVariants.forEach(rule => {
+            if (variantTokens.includes(rule.tok) && rule.conflict.test(candidateText)) score -= 35;
+        });
+
+        // Сверяем с цветом из наших характеристик (если переданы)
+        if (oursSpecs) {
+            const ourColor = canonicalTerm(oursSpecs['Цвет'] || oursSpecs['Цвет прибора'] || '');
+            if (ourColor && ourColor !== 'нет') {
+                const candTerm = canonicalTerm(candidateText);
+                if (candTerm.includes(ourColor)) score += 25;
+                else if (
+                    (ourColor === 'антрацит' && /слоновая кость|elfenbein|белый|weiss/.test(candTerm)) ||
+                    (ourColor === 'черный' && /слоновая кость|elfenbein|белый|weiss/.test(candTerm)) ||
+                    (ourColor === 'слоновая кость' && /антрацит|черный|schwarz/.test(candTerm))
+                ) {
+                    score -= 40;
+                }
+            }
+        }
+
+        return score;
     }
 
     function gmFetch(url, ms = 8500) {
@@ -710,6 +1110,28 @@
             });
         });
 
+        // п. 5: Извлечение списков специальных функций / перечня программ вне таблиц (например: «8 специальных функций • Каша • Рыба...»)
+        doc.querySelectorAll('#tab-attribute, #tab-description, .product-info, .tab-content, .prod-desc, section').forEach(container => {
+            if (isOwn(container)) return;
+            container.querySelectorAll('p, div, h3, h4, strong, b').forEach(el => {
+                const txt = textOf(el);
+                if (!txt || txt.length > 500) return;
+                const m = txt.match(/^(\d+\s+)?(специальн\w+\s+функци\w*|перечень\s+программ|автоматическ\w+\s+программ\w*|sonderfunktionen|automatik-?programme)\s*:?\s*(.*)$/i);
+                if (!m) return;
+                const countStr = m[1] ? m[1].trim() : '';
+                const heading = m[2].trim();
+                let body = (m[3] || '').trim();
+                if (!body && el.nextElementSibling) {
+                    const sibTxt = textOf(el.nextElementSibling);
+                    if (sibTxt && sibTxt.length < 400 && (sibTxt.includes('•') || sibTxt.includes(','))) body = sibTxt;
+                }
+                if (body && body.length >= 4) {
+                    if (map[heading] == null) map[heading] = body;
+                    if (countStr && map['Количество специальных функций'] == null) map['Количество специальных функций'] = countStr;
+                }
+            });
+        });
+
         return map;
     }
 
@@ -722,8 +1144,8 @@
         return hasTabs;
     }
 
-    async function searchKaiserRu(model, onProgress) {
-        const cacheKey = 'kaiser_ru_v7_' + modelKey(model);
+    async function searchKaiserRu(model, onProgress, oursSpecs = null) {
+        const cacheKey = 'kaiser_ru_v8_' + modelKey(model);
         const cached = GM_getValue(cacheKey, null);
         if (cached && (Date.now() - cached.ts < CACHE_TTL_MS)) return cached;
 
@@ -744,7 +1166,10 @@
             `${RU_ORIGIN}/vstraivaemaia_tehnika/${clean.toLowerCase().replace(/\s+/g, '%20')}.html`,
             `${RU_ORIGIN}/vstraivaemaia_tehnika/${slug}.html`,
             `${RU_ORIGIN}/vstraivaemaia_tehnika/${noSpaces.toLowerCase()}.html`,
-            `${RU_ORIGIN}/otdelnostoiashchaia_tehnika/${slug}.html`
+            `${RU_ORIGIN}/otdelnostoiashchaia_tehnika/${slug}.html`,
+            `${RU_ORIGIN}/vitiazhki/${encodeURIComponent(clean.toLowerCase())}.html`,
+            `${RU_ORIGIN}/posudomoiki/${noSpaces.toLowerCase()}.html`,
+            `${RU_ORIGIN}/mikrovoln/${encodeURIComponent(clean.toLowerCase())}.html`
         ];
 
         for (const dUrl of directUrls) {
@@ -756,15 +1181,18 @@
                         const specs = extractKeyValueMap(doc);
                         if (Object.keys(specs).length > 2) {
                             const title = textOf(doc.querySelector('h1')) || clean;
-                            const result = { ok: true, specs, url: dUrl, title, ts: Date.now() };
-                            GM_setValue(cacheKey, result);
-                            return result;
+                            if (scoreCandidate(title + ' ' + JSON.stringify(specs), model, oursSpecs) >= 0) {
+                                const result = { ok: true, specs, url: dUrl, title, ts: Date.now() };
+                                GM_setValue(cacheKey, result);
+                                return result;
+                            }
                         }
                     }
                 }
             } catch (e) {}
         }
 
+        const scoredLinks = new Map();
         for (const q of queries) {
             const searchUrl = `${RU_ORIGIN}/search/?search=${encodeURIComponent(q)}`;
             try {
@@ -774,7 +1202,6 @@
                 if (res.status !== 200) continue;
 
                 const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
-                const candidateUrls = new Set();
                 for (const a of Array.from(doc.querySelectorAll('a[href]'))) {
                     const href = a.getAttribute('href') || '';
                     if (!href || href.startsWith('#') || href.startsWith('javascript:')) continue;
@@ -783,39 +1210,64 @@
                     const combined = (decHref + ' ' + textOf(a)).toLowerCase();
                     if (combined.includes('/search/') || combined.includes('route=product/search') || combined.includes('/cart') || combined.includes('/checkout')) continue;
                     const keyMatches = (noSpaces && modelKey(combined).includes(noSpaces)) || (digits && digits.length >= 3 && modelKey(combined).includes(digits));
-                    if (keyMatches) { try { candidateUrls.add(new URL(href, RU_ORIGIN).href); } catch (e) {} }
+                    if (keyMatches) {
+                        try {
+                            const fullUrl = new URL(href, RU_ORIGIN).href;
+                            const sc = scoreCandidate(decHref + ' ' + textOf(a), model, oursSpecs);
+                            if (!scoredLinks.has(fullUrl) || sc > scoredLinks.get(fullUrl)) scoredLinks.set(fullUrl, sc);
+                        } catch (e) {}
+                    }
                 }
+                if ([...scoredLinks.values()].some(sc => sc >= 100)) break;
+            } catch (e) {}
+        }
 
-                for (const targetUrl of candidateUrls) {
-                    try {
-                        const prodRes = await gmFetch(targetUrl, 6000);
-                        if (prodRes.status !== 200) continue;
-                        const prodDoc = new DOMParser().parseFromString(prodRes.responseText, 'text/html');
-                        if (isRealKaiserRuProduct(prodDoc, model)) {
-                            const specs = extractKeyValueMap(prodDoc);
-                            if (Object.keys(specs).length > 2) {
-                                const title = textOf(prodDoc.querySelector('h1')) || clean;
-                                const result = { ok: true, specs, url: targetUrl, title, ts: Date.now() };
-                                GM_setValue(cacheKey, result);
-                                return result;
-                            }
+        const orderedCandidates = [...scoredLinks.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .map(entry => entry[0])
+            .slice(0, 5);
+
+        let bestLoaded = null;
+        let bestLoadedScore = -999;
+
+        for (const targetUrl of orderedCandidates) {
+            try {
+                const prodRes = await gmFetch(targetUrl, 6000);
+                if (prodRes.status !== 200) continue;
+                const prodDoc = new DOMParser().parseFromString(prodRes.responseText, 'text/html');
+                if (isRealKaiserRuProduct(prodDoc, model)) {
+                    const specs = extractKeyValueMap(prodDoc);
+                    if (Object.keys(specs).length > 2) {
+                        const title = textOf(prodDoc.querySelector('h1')) || clean;
+                        const pageScore = scoreCandidate(title + ' ' + targetUrl + ' ' + Object.values(specs).join(' '), model, oursSpecs);
+                        if (pageScore > bestLoadedScore) {
+                            bestLoadedScore = pageScore;
+                            bestLoaded = { ok: true, specs, url: targetUrl, title, ts: Date.now() };
                         }
-                    } catch (e) {}
+                        if (pageScore >= 110) break;
+                    }
                 }
             } catch (e) {}
+        }
+
+        if (bestLoaded) {
+            GM_setValue(cacheKey, bestLoaded);
+            return bestLoaded;
         }
 
         return { ok: false, specs: {}, query: clean, notFound: true, searchUrl: `${RU_ORIGIN}/search/?search=${encodeURIComponent(clean)}` };
     }
 
-    async function searchKaiserDe(model, onProgress) {
-        const cacheKey = 'kaiser_de_v7_' + modelKey(model);
+    async function searchKaiserDe(model, onProgress, oursSpecs = null) {
+        const cacheKey = 'kaiser_de_v8_' + modelKey(model);
         const cached = GM_getValue(cacheKey, null);
         if (cached && (Date.now() - cached.ts < CACHE_TTL_MS)) return cached;
 
         const clean = model.replace(/\s+/g, ' ').trim();
         const slug = clean.toLowerCase().replace(/\s+/g, '-');
-        const mKey = modelKey(clean);
+        const coreMatch = clean.match(/^([A-ZА-Я]{1,4}\s*\d{2,5})/i);
+        const coreClean = coreMatch ? coreMatch[1] : clean;
+        const digits = (clean.match(/\d{2,5}/) || [''])[0];
         const candidates = [
             `${DE_ORIGIN}/produkt/${slug}/`,
             `${DE_ORIGIN}/einbaubackofen/${slug}/`,
@@ -823,6 +1275,7 @@
             `${DE_ORIGIN}/${slug}/`,
             `${DE_ORIGIN}/?s=${encodeURIComponent(clean)}`
         ];
+        if (coreClean !== clean) candidates.push(`${DE_ORIGIN}/?s=${encodeURIComponent(coreClean)}`);
 
         if (onProgress) onProgress(`Запрос к kaiser-olan.de (${clean})...`);
 
@@ -833,30 +1286,47 @@
                 const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
 
                 if (url.includes('/?s=')) {
+                    const linkScores = new Map();
                     for (const a of Array.from(doc.querySelectorAll('a[href]'))) {
                         const href = a.getAttribute('href') || '';
                         let dec = href;
                         try { dec = decodeURIComponent(href); } catch (e) {}
-                        if ((modelKey(dec).includes(mKey) || modelKey(a.textContent).includes(mKey)) && !dec.includes('/?s=') && !dec.includes('/category/')) {
+                        if (dec.includes('/?s=') || dec.includes('/category/')) continue;
+                        if (digits && (modelKey(dec).includes(digits) || modelKey(a.textContent).includes(digits))) {
                             const target = new URL(href, DE_ORIGIN).href;
-                            const prodRes = await gmFetch(target);
-                            const prodDoc = new DOMParser().parseFromString(prodRes.responseText, 'text/html');
-                            const specs = extractKeyValueMap(prodDoc);
-                            if (Object.keys(specs).length > 2) {
-                                const title = textOf(prodDoc.querySelector('h1')) || prodDoc.title;
-                                const result = { ok: true, specs, url: target, title, ts: Date.now() };
-                                GM_setValue(cacheKey, result);
-                                return result;
-                            }
+                            const sc = scoreCandidate(dec + ' ' + textOf(a), model, oursSpecs);
+                            if (!linkScores.has(target) || sc > linkScores.get(target)) linkScores.set(target, sc);
                         }
+                    }
+                    const topLinks = [...linkScores.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 4);
+                    let bestDe = null, bestDeScore = -999;
+                    for (const target of topLinks) {
+                        const prodRes = await gmFetch(target);
+                        const prodDoc = new DOMParser().parseFromString(prodRes.responseText, 'text/html');
+                        const specs = extractKeyValueMap(prodDoc);
+                        if (Object.keys(specs).length > 2) {
+                            const title = textOf(prodDoc.querySelector('h1')) || prodDoc.title;
+                            const sc = scoreCandidate(title + ' ' + target + ' ' + Object.values(specs).join(' '), model, oursSpecs);
+                            if (sc > bestDeScore) {
+                                bestDeScore = sc;
+                                bestDe = { ok: true, specs, url: target, title, ts: Date.now() };
+                            }
+                            if (sc >= 110) break;
+                        }
+                    }
+                    if (bestDe) {
+                        GM_setValue(cacheKey, bestDe);
+                        return bestDe;
                     }
                 } else {
                     const specs = extractKeyValueMap(doc);
                     if (Object.keys(specs).length > 2) {
                         const title = textOf(doc.querySelector('h1')) || doc.title;
-                        const result = { ok: true, specs, url: url, title, ts: Date.now() };
-                        GM_setValue(cacheKey, result);
-                        return result;
+                        if (scoreCandidate(title + ' ' + url, model, oursSpecs) >= 0) {
+                            const result = { ok: true, specs, url: url, title, ts: Date.now() };
+                            GM_setValue(cacheKey, result);
+                            return result;
+                        }
                     }
                 }
             } catch (e) {}
@@ -1018,7 +1488,7 @@
             const specs = extractKeyValueMap(doc);
             if (Object.keys(specs).length > 2) {
                 const title = textOf(doc.querySelector('h1')) || model;
-                GM_setValue('kaiser_ru_v7_' + modelKey(model), { ok: true, specs, url: manual, title, ts: Date.now() });
+                GM_setValue('kaiser_ru_v8_' + modelKey(model), { ok: true, specs, url: manual, title, ts: Date.now() });
                 alert('Характеристики с kaiser.ru сохранены! Запускаю повторную сверку.');
                 runOurProduct();
             } else alert('На указанной странице не найдены характеристики товара.');
@@ -1030,16 +1500,16 @@
         const model = extractModel(title) || extractModel(location.pathname);
         if (!model) { setBody('<div class="ks-meta">Не удалось определить модель Kaiser из названия или URL.</div>'); return; }
 
+        const ours = extractKeyValueMap(document);
         const t = document.getElementById('ks-spec-toggle');
         if (t) { t.className = 'wait'; t.textContent = 'Сверка: опрос kaiser.ru & de...'; }
         setBody(`<div class="ks-meta">Модель: <b>${escapeHtml(model)}</b>. Опрашиваю kaiser.ru и kaiser-olan.de...</div>`);
 
         const [ruRes, deRes] = await Promise.all([
-            searchKaiserRu(model, msg => setBody(`<div class="ks-meta">${escapeHtml(msg)}</div>`)),
-            searchKaiserDe(model, msg => setBody(`<div class="ks-meta">${escapeHtml(msg)}</div>`))
+            searchKaiserRu(model, msg => setBody(`<div class="ks-meta">${escapeHtml(msg)}</div>`), ours),
+            searchKaiserDe(model, msg => setBody(`<div class="ks-meta">${escapeHtml(msg)}</div>`), ours)
         ]);
 
-        const ours = extractKeyValueMap(document);
         const rows = compareAll(ours, ruRes.specs, deRes.specs);
         const diffs = rows.filter(r => r.status === 'diff');
         const part = rows.filter(r => r.status === 'partial');
@@ -1166,7 +1636,7 @@
         for (let i = 0; i < products.length; i++) {
             const p = products[i];
             setBody(`<div class="ks-meta">Проверяю товар ${i + 1}/${products.length}: <b>${escapeHtml(p.model || p.title)}</b>...</div>`);
-            const [ruRes, deRes] = await Promise.all([searchKaiserRu(p.model, null), searchKaiserDe(p.model, null)]);
+            const [ruRes, deRes] = await Promise.all([searchKaiserRu(p.model, null, p.specs), searchKaiserDe(p.model, null, p.specs)]);
             p.ruRes = ruRes; p.deRes = deRes;
             p.comparisonRows = compareAll(p.specs, ruRes.specs, deRes.specs);
             const diffs = p.comparisonRows.filter(r => r.status === 'diff');
