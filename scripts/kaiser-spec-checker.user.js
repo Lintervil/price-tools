@@ -1,11 +1,9 @@
 // ==UserScript==
 // @name         Kaiser: сверка характеристик (kaiser-store ↔ kaiser.ru & kaiser-olan.de)
 // @namespace    kaiser-store.spec-checker
-// @version      2.4.0
-// @description  Сверка характеристик kaiser-store.ru с kaiser.ru и kaiser-olan.de: точный подбор модификаций, перевод DE, разбор конфорок и списков программ
+// @version      2.8.0
+// @description  Сверка в стиле kaiser-store.ru: спец.режимы по тексту описания, перевод DE, конфорки по точной позиции, инфракрасная=электрическая, объёмы камер отдельно, DOMINO по ширине, мм/см, цвет/модель, CSV, ручной URL
 // @author       internal
-// @updateURL    https://lintervil.github.io/price-tools/scripts/kaiser-spec-checker.user.js
-// @downloadURL  https://lintervil.github.io/price-tools/scripts/kaiser-spec-checker.user.js
 // @match        https://kaiser-store.ru/*
 // @match        https://www.kaiser-store.ru/*
 // @match        https://kaiser.ru/*
@@ -20,1681 +18,1427 @@
 // @grant        GM_addStyle
 // @grant        GM_setValue
 // @grant        GM_getValue
+// @grant        GM_listValues
+// @grant        GM_deleteValue
 // @grant        GM_registerMenuCommand
 // @grant        GM_setClipboard
 // @run-at       document-idle
 // ==/UserScript==
-
 (function () {
-    'use strict';
+'use strict';
+const SCRIPT_VERSION = '2.8.0';
+const RU_ORIGIN = 'https://kaiser.ru';
+const DE_ORIGIN = 'https://kaiser-olan.de';
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const CACHE_PREFIX_RU = 'ks_ru_v12_';
+const CACHE_PREFIX_DE = 'ks_de_v12_';
+let showTr = GM_getValue('ks_showtr', true);
 
-    const SCRIPT_VERSION = '2.4.0';
-    const RU_ORIGIN = 'https://kaiser.ru';
-    const DE_ORIGIN = 'https://kaiser-olan.de';
-    const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+function normKey(s) {
+    return String(s || '').toLowerCase()
+        .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+        .replace(/ё/g, 'е').replace(/[«»"'*:]/g, '').replace(/×/g, 'x')
+        .replace(/\s*[\(\[,]\s*(см|cм|мм|m|л|l|кг|kg|квт|kw|вт|w|в|v|гц|hz|мес|дб|db|об\/мин|шт|°c|c)\.?\s*[\)\]]?/gi, '')
+        .replace(/\s+/g, ' ').trim();
+}
+function unitScale(key, val) {
+    const t = String(key || '') + ' ' + String(val || '');
+    const mm = /мм|\bmm\b/i.test(t), cm = /см|\bcm\b/i.test(t);
+    if (mm && !cm) return 0.1;
+    if (cm && !mm) return 1;
+    return null;
+}
+function toCmN(n, sc) { return sc != null ? n * sc : (n >= 150 ? n / 10 : n); }
 
-    function normKey(s) {
-        return String(s || '')
-            .toLowerCase()
-            .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-            .replace(/ё/g, 'е')
-            .replace(/[«»"'*:]/g, '')
-            .replace(/×/g, 'x')
-            .replace(/\s*[\(\[,]\s*(см|cм|мм|m|л|l|кг|kg|квт|kw|вт|w|в|v|гц|hz|мес|дб|db|об\/мин|шт|°c|c)\.?\s*[\)\]]?/gi, '')
-            .replace(/\s+/g, ' ')
-            .trim();
+/* ==================== ПЕРЕВОД DE ==================== */
+const DE_TR_PHRASES = [
+    ['Vollelektronische Touch control Schaltuhr mit Programmiereinheit', 'полностью электронный таймер Touch control с блоком программирования'],
+    ['Vollelektronische Intelligent System Schaltuhr mit Programmiereinheit', 'полностью электронный таймер Intelligent System с блоком программирования'],
+    ['Elektronische Steuerung über Touch control Bedienung', 'электронное управление сенсорными кнопками Touch control'],
+    ['Elektronische FullTouch-Bedienung mit Drehknebel', 'электронное управление FullTouch с поворотной ручкой'],
+    ['Safety Guard sicheres Abschalten nach Ablauf bestimmter Zeit', 'Safety Guard — безопасное отключение по истечении заданного времени'],
+    ['Elektronische FullTouch-Bedienung', 'электронное управление FullTouch'],
+    ['DrehknebelProgrammiereinheit', 'поворотная ручка, блок программирования'],
+    ['FullTouch-Bedienung', 'управление FullTouch'],
+    ['Schwarzes Glas / Dekor', 'черное стекло / декор'],
+    ['Schwarzes Glas', 'черное стекло'],
+    ['Schwarze Glaskeramik', 'черная стеклокерамика'],
+    ['Antrazit-Glaskeramik', 'антрацитовая стеклокерамика'],
+    ['Elfenbein-Glaskeramik', 'стеклокерамика цвета слоновой кости'],
+    ['massives Metall Bronze', 'массивный металл бронза'],
+    ['Massives Metall / Bronze', 'массивный металл / бронза'],
+    ['massives Metall', 'массивный металл'],
+    ['Multifunktions-Mikrowelle', 'многофункциональная микроволновая печь'],
+    ['Entspricht den Sicherheitsvorschriften', 'соответствует нормам безопасности'],
+    ['Anzahl/Leistung der Lampen', 'количество/мощность ламп'],
+    ['Anzahl der Sonderfunktionen', 'количество специальных функций'],
+    ['Anzahl der Automatik-Programmen', 'количество автопрограмм'],
+    ['Anzahl der Programme', 'количество программ'],
+    ['Automatik-Programmen', 'автопрограммы'],
+    ['mit Programmiereinheit', 'с блоком программирования'],
+    ['Programmiereinheit', 'блок программирования'],
+    ['Intelligent System', 'интеллектуальная система Intelligent System'],
+    ['bei Programmende', 'по окончании программы'],
+    ['Heißluftsystem', 'система конвекции (горячий воздух)'],
+    ['Heissluftsystem', 'система конвекции (горячий воздух)'],
+    ['Heißluftleistung', 'мощность конвекции'],
+    ['Mikrowellenleistung', 'мощность микроволн'],
+    ['Grillleistung', 'мощность гриля'],
+    ['Verpackungsmaße', 'габариты упаковки'],
+    ['Gerätemaße', 'габариты прибора'],
+    ['Einbaumaße', 'размеры для встраивания'],
+    ['Nischenmaße', 'размеры ниши'],
+    ['Kochfeldmaße', 'габариты варочной панели'],
+    ['Multifunktionsgerät', 'многофункциональный прибор'],
+    ['LED-Display', 'светодиодный дисплей'],
+    ['LED Betriebsanzeige', 'светодиодный индикатор работы'],
+    ['LED Anzeige', 'светодиодный индикатор'],
+    ['Digitale Betriebsanzeige', 'цифровой индикатор работы'],
+    ['Separate Restwärmeanzeige', 'отдельный индикатор остаточного тепла'],
+    ['Restwärmeanzeigen', 'индикаторы остаточного тепла'],
+    ['Restwärmeanzeige', 'индикатор остаточного тепла'],
+    ['Restzeitanzeige', 'индикатор оставшегося времени'],
+    ['Vorschlagstemperatur', 'рекомендуемая температура'],
+    ['Innenbeleuchtung', 'внутреннее освещение'],
+    ['Art der Beleuchtung', 'тип освещения'],
+    ['Beleuchtungsart', 'тип освещения'],
+    ['Warnsignalton', 'звуковой сигнал предупреждения'],
+    ['Touch control Bedienung', 'сенсорное управление Touch control'],
+    ['Touch control', 'сенсорное управление Touch control'],
+    ['Touch Control', 'сенсорное управление Touch Control'],
+    ['Sensor-Bedienung', 'сенсорное управление'],
+    ['mit Drehknebel', 'с поворотной ручкой'],
+    ['Drehknebel', 'поворотная ручка'],
+    ['Zeitschaltuhr', 'таймер'],
+    ['Schaltuhr', 'таймер'],
+    ['Kurzzeitwecker', 'кухонный таймер'],
+    ['Minutenzähler', 'счетчик минут'],
+    ['Kombirost', 'комбинированная решетка'],
+    ['verchromt', 'хромированный'],
+    ['Drehteller', 'поворотный стол (блюдо)'],
+    ['Bruttovolumen', 'объем брутто'],
+    ['Nettogewicht', 'вес нетто'],
+    ['Bruttogewicht', 'вес брутто'],
+    ['Netzspannung', 'напряжение сети'],
+    ['Netzfrequenz', 'частота сети'],
+    ['Gesamtanschluss', 'мощность подключения'],
+    ['Anschlusswert', 'мощность подключения'],
+    ['Energiequelle', 'источник энергии'],
+    ['Produktlinie', 'линейка (коллекция)'],
+    ['Mikrowellentyp', 'тип микроволновой печи'],
+    ['Backofentyp', 'тип духовки'],
+    ['Gerätetyp', 'тип прибора'],
+    ['Kochfeldtyp', 'тип варочной панели'],
+    ['Ausführung', 'исполнение'],
+    ['Oberfläche', 'поверхность'],
+    ['Heizelemente', 'нагревательные элементы'],
+    ['Glaskeramik-Kochfeld', 'стеклокерамическая варочная панель'],
+    ['Glaskeramik-Kochfelder', 'стеклокерамические варочные панели'],
+    ['Ceran-Kochfelder', 'стеклокерамические панели Ceran'],
+    ['Glaskeramik', 'стеклокерамика'],
+    ['QuickHeat Induktions-Kochzonen', 'индукционные конфорки QuickHeat'],
+    ['Induktions-Kochzonen', 'индукционные конфорки'],
+    ['Induktionskochzonen', 'индукционные конфорки'],
+    ['Doppelkochzone rechts', 'двойная конфорка справа'],
+    ['Doppelkochzone', 'двойная конфорка'],
+    ['Kochzonensteuerung', 'управление конфорками'],
+    ['Kochzonen', 'конфорки'],
+    ['Kochzone', 'конфорка'],
+    ['Kochfeld', 'варочная панель'],
+    ['High speed Heizung', 'быстрый нагрев'],
+    ['Boosterfunktion', 'функция Booster'],
+    ['Power-Funktion', 'режим POWER'],
+    ['Ankoch-Elektronik', 'электроника автоматического закипания'],
+    ['Ankochautomatik', 'автоматика закипания'],
+    ['Automatische Abschaltung', 'автоматическое отключение'],
+    ['Abschaltautomatik', 'автоматическое отключение'],
+    ['Warmhaltefunktion', 'поддержание тепла'],
+    ['Auftauen nach Gewicht', 'размораживание по весу'],
+    ['Auftaustufe', 'режим размораживания'],
+    ['Leistungsstufen', 'уровней мощности'],
+    ['Leistungsstufe', 'уровень мощности'],
+    ['Sonderfunktionen', 'специальные функции'],
+    ['Gefrohrenes Gemüse', 'замороженные овощи'],
+    ['Gefrorenes Gemüse', 'замороженные овощи'],
+    ['Frisches Gemüse', 'свежие овощи'],
+    ['Kindersicherung', 'блокировка от детей'],
+    ['Topferkennung', 'распознавание посуды'],
+    ['Überhitzungsschutz', 'защита от перегрева'],
+    ['Facettenschliff', 'фацетная шлифовка'],
+    ['Facette vorne', 'фацет спереди'],
+    ['Facetten', 'фацеты'],
+    ['Facette', 'фацет'],
+    ['Hinten links', 'сзади слева'],
+    ['Hinten rechts', 'сзади справа'],
+    ['Vorne links', 'спереди слева'],
+    ['Vorne rechts', 'спереди справа'],
+    ['Hinten zentral', 'сзади по центру'],
+    ['Vorne zentral', 'спереди по центру'],
+    ['hinten', 'сзади'],
+    ['vorne', 'спереди'],
+    ['links', 'слева'],
+    ['rechts', 'справа'],
+    ['zentral', 'по центру'],
+    ['Mitte', 'центр'],
+    ['für jede der drei Kochzonen', 'для каждой из трех конфорок'],
+    ['für jede', 'для каждой'],
+    ['Unabhängig', 'независимая'],
+    ['Induktion', 'индукция'],
+    ['Induktions', 'индукционные'],
+    ['Elektronische', 'электронное'],
+    ['Elektronischer', 'электронный'],
+    ['Vollelektronische', 'полностью электронный'],
+    ['Steuerung', 'управление'],
+    ['Betriebsanzeige', 'индикатор работы'],
+    ['Bedienung', 'управление'],
+    ['Beleuchtung', 'освещение'],
+    ['Garraum', 'рабочая камера'],
+    ['Edelstahl', 'нержавеющая сталь'],
+    ['Quarzgrill', 'кварцевый гриль'],
+    ['Heißluft', 'горячий воздух (конвекция)'],
+    ['Heissluft', 'горячий воздух (конвекция)'],
+    ['Auftauen', 'размораживание'],
+    ['Automatik', 'автоматика'],
+    ['Schwarzes', 'черное'],
+    ['Schwarze', 'черная'],
+    ['Schwarz', 'черный'],
+    ['Weisses', 'белое'],
+    ['Weißes', 'белое'],
+    ['Weiss', 'белый'],
+    ['Weiß', 'белый'],
+    ['Elfenbein', 'слоновая кость'],
+    ['Anthrazit', 'антрацит'],
+    ['Antrazit', 'антрацит'],
+    ['Metall', 'металл'],
+    ['Bronze', 'бронза'],
+    ['Glas', 'стекло'],
+    ['Dekor', 'декор'],
+    ['Lampen', 'лампы'],
+    ['Lampe', 'лампа'],
+    ['Programmen', 'программ'],
+    ['Programme', 'программы'],
+    ['Mikrowelle', 'микроволновая печь'],
+    ['Grill', 'гриль'],
+    ['Elektro', 'электрический'],
+    ['Display', 'дисплей'],
+    ['Slider', 'слайдер'],
+    ['Booster', 'бустер'],
+    ['Boost', 'бустер'],
+    ['Funktion', 'функция'],
+    ['Leistung', 'мощность'],
+    ['Durchmesser', 'диаметр'],
+    ['Anzahl', 'количество'],
+    ['Gewicht', 'вес'],
+    ['Breite', 'ширина'],
+    ['Höhe', 'высота'],
+    ['Tiefe', 'глубина'],
+    ['Stil', 'стиль'],
+    ['Design', 'дизайн'],
+    ['Domino', 'домино'],
+    ['Timer', 'таймер'],
+    ['Art Deco', 'Арт-Деко (Art Deco)'],
+    ['Avantgarde', 'Авангард (Avantgarde)'],
+    ['Modern', 'Модерн (Modern)'],
+    ['Empire', 'Эмпайр (Empire)'],
+    ['Retro', 'Ретро (Retro)'],
+    ['Classico', 'Классико (Classico)'],
+    ['Simplicity', 'Симплисити (Simplicity)'],
+    ['3fach', 'тройной'],
+    ['2fach', 'двойной'],
+    ['4fach', 'четверной'],
+    ['Separate', 'отдельный'],
+    ['Anzeige', 'индикатор'],
+    ['Digitale', 'цифровой'],
+    ['Einbau', 'встраивание'],
+    ['Ceran', 'Ceran (стеклокерамика)'],
+    ['QuickHeat', 'QuickHeat (быстрый нагрев)'],
+    ['FullTouch', 'FullTouch (сенсорное)'],
+    ['Safety Guard', 'Safety Guard (защитное отключение)'],
+    ['sicheres Abschalten', 'безопасное отключение'],
+    ['nach Ablauf bestimmter Zeit', 'по истечении заданного времени'],
+    ['Gebrauchsanleitung', 'инструкция по эксплуатации'],
+    ['Einbauschema', 'схема встраивания'],
+    ['Produktdatenblatt', 'лист данных продукта'],
+    ['Konformitätserklärung', 'декларация соответствия'],
+    ['Technische Daten', 'технические данные'],
+    ['Beschreibung', 'описание'],
+    ['Ausstattung', 'оснащение'],
+    ['Produktdetails', 'детали продукта'],
+    ['Vergleichen', 'сравнить'],
+    ['Stück', 'шт.'],
+    ['ja', 'да / есть'],
+    ['nein', 'нет'],
+    ['mit', 'с'],
+    ['und', 'и'],
+    ['oder', 'или'],
+    ['über', 'через'],
+    ['bei', 'по'],
+    ['der', ''],
+    ['die', ''],
+    ['das', ''],
+    ['kW', 'кВт'],
+    ['St', 'шт.'],
+    ['cm', 'см'],
+    ['mm', 'мм'],
+    ['kg', 'кг'],
+    ['Hz', 'Гц'],
+    ['W', 'Вт'],
+    ['V', 'В'],
+    ['L', 'л']
+];
+function escRe(s) { return s.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&'); }
+function translateDe(val) {
+    const s = String(val || '').trim();
+    if (!s || s === '—') return '';
+    if (/^[\d\s.,×xX\-–—+\/()Ø]+$/.test(s)) return '';
+    let out = s;
+    for (const [from, to] of DE_TR_PHRASES) {
+        const re = from.length <= 4 ? new RegExp('\\b' + escRe(from) + '\\b', 'gi') : new RegExp(escRe(from), 'gi');
+        out = out.replace(re, to);
     }
+    out = out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;)])/g, '$1').trim();
+    return out.toLowerCase() === s.toLowerCase() ? '' : out;
+}
+function offCell(val) {
+    const s = String(val || '');
+    const tr = translateDe(s);
+    if (showTr && tr && /[a-zA-ZäöüßÄÖÜ]/.test(s)) return '<span class="ks-off-tr">' + escapeHtml(tr) + '</span><span class="ks-off-orig">' + escapeHtml(s) + '</span>';
+    return '<span class="ks-off-tr">' + escapeHtml(s) + '</span>';
+}
 
-    const DE_KEY_MAP = [
-        ['geraetemaesse', 'габариты'], ['verpackungsmaesse', 'габариты упаковки'], ['abmessung', 'габариты'],
-        ['nischenmasse', 'размеры ниши'], ['einbaumasse', 'размеры ниши'],
-        ['netzspannung', 'напряжение'], ['spannung', 'напряжение'],
-        ['netzfrequenz', 'частота'], ['frequenz', 'частота'],
-        ['bruttovolumen', 'общий объем'], ['nutzinhalt', 'полезный объем'], ['garraumvolumen', 'объем рабочей камеры'],
-        ['gefrierteil', 'объем морозильной камеры'], ['gefrierfach', 'объем морозильной камеры'],
-        ['kuehlteil', 'объем холодильной камеры'],
-        ['mikrowellenleistung', 'мощность свч'], ['grillleistung', 'мощность гриля'], ['heissluftleistung', 'мощность конвекции'],
-        ['gesamtanschlusswert', 'мощность подключения'], ['anschlusswert', 'мощность подключения'],
-        ['leistungsaufnahme', 'мощность подключения'], ['energieverbrauch', 'энергопотребление'],
-        ['steuerung', 'управление'], ['bedienung', 'управление'], ['display', 'дисплей'],
-        ['innenbeleuchtung', 'освещение'], ['beleuchtung', 'освещение'],
-        ['anzahl der automatikprogramme', 'количество программ'], ['anzahl der programme', 'количество программ'],
-        ['anzahl der sonderfunktionen', 'количество специальных функций'],
-        ['zeitschaltuhr', 'таймер'], ['restzeitanzeige', 'таймер'], ['timer', 'таймер'],
-        ['drehteller', 'блюдо'], ['kombirost', 'решетка'], ['rost', 'решетка'],
-        ['garraum', 'материал рабочей камеры'], ['tuergriff', 'открывание'], ['tueranschlag', 'сторона открывания двери'],
-        ['produktlinie', 'коллекция'], ['kollektion', 'коллекция'], ['farbe', 'цвет'],
-        ['bauform', 'тип монтажа'],
-        ['geraetetyp', 'тип прибора'], ['mikrowellentyp', 'тип прибора'], ['backofentyp', 'тип прибора'], ['typ', 'тип прибора'],
-        ['nettogewicht', 'вес нетто'], ['bruttogewicht', 'вес брутто'], ['gewicht', 'вес'],
-        ['kindersicherung', 'блокировка от детей'], ['energiequelle', 'источник энергии'],
-        ['energieeffizienzklasse', 'класс энергоэффективности'],
-        ['anzahl der kochstellen', 'количество конфорок'], ['anzahl der flammbereiche', 'количество конфорок'], ['kochzonen', 'конфорки'],
-        ['garantie', 'гарантия'], ['herstellungsland', 'страна-производитель'], ['ursprungsland', 'страна-производитель']
-    ];
-
-    const DE_TR_PHRASES = [
-        ['Vollelektronische Touch control Schaltuhr mit Programmiereinheit', 'полностью электронный таймер Touch control с блоком программирования'],
-        ['Elektronische Steuerung über Touch control Bedienung', 'электронное управление сенсорными кнопками Touch control'],
-        ['DrehknebelProgrammiereinheit', 'поворотная ручка, блок программирования'],
-        ['Elektronische FullTouch-Bedienung mit Drehknebel', 'электронное управление FullTouch с поворотной ручкой'],
-        ['Elektronische FullTouch-Bedienung', 'электронное управление FullTouch'],
-        ['FullTouch-Bedienung', 'управление FullTouch'],
-        ['Siebträger-Espressomaschine 3 in 1', 'рожковая эспрессо-кофемашина 3 в 1'],
-        ['Siebträger-Espressomaschine', 'рожковая эспрессо-кофемашина'],
-        ['Vollintegrierter Geschirrspüler', 'полновстраиваемая посудомоечная машина'],
-        ['Teilintegrierter Geschirrspüler', 'частично встраиваемая посудомоечная машина'],
-        ['Moiré Scratch Guard (Anti Scratch) Glaskeramik', 'матовая стеклокерамика с защитой от царапин Moiré Scratch Guard'],
-        ['Moire Scratch Guard (Anti Scratch) Glaskeramik', 'матовая стеклокерамика с защитой от царапин Moiré Scratch Guard'],
-        ['Moiré Scratch Guard', 'матовая поверхность с защитой от царапин Moiré Scratch Guard'],
-        ['Moire Scratch Guard', 'матовая поверхность с защитой от царапин Moiré Scratch Guard'],
-        ['Schwarzes Glas / Dekor', 'черное стекло / декор'],
-        ['Schwarzes Glas', 'черное стекло'],
-        ['massives Metall Bronze', 'массивный металл бронза'],
-        ['Massives Metall / Bronze', 'массивный металл / бронза'],
-        ['massives Metall', 'массивный металл'],
-        ['Multifunktions-Mikrowelle', 'многофункциональная микроволновая печь'],
-        ['Entspricht den Sicherheitsvorschriften', 'соответствует нормам безопасности'],
-        ['Anzahl/Leistung der Lampen', 'количество/мощность ламп'],
-        ['Anzahl der Sonderfunktionen', 'количество специальных функций'],
-        ['Anzahl der Automatik-Programmen', 'количество автопрограмм'],
-        ['Automatik-Programmen', 'автопрограммы'],
-        ['Anzahl der Programme', 'количество программ'],
-        ['mit Programmiereinheit', 'с блоком программирования'],
-        ['Programmiereinheit', 'блок программирования'],
-        ['Intelligent System', 'интеллектуальная система Intelligent System'],
-        ['bei Programmende', 'по окончании программы'],
-        ['Heißluftsystem', 'система конвекции (горячий воздух)'],
-        ['Heißluftleistung', 'мощность конвекции'],
-        ['Mikrowellenleistung', 'мощность микроволн'],
-        ['Grillleistung', 'мощность гриля'],
-        ['Verpackungsmaße', 'габариты упаковки'],
-        ['Gerätemaße', 'габариты прибора'],
-        ['Multifunktionsgerät', 'многофункциональный прибор'],
-        ['Weinkühlschrank', 'винный шкаф'],
-        ['Weintemperierschrank', 'винный шкаф'],
-        ['Kaminhaube', 'каминная (купольная) вытяжка'],
-        ['Wandhaube', 'настенная вытяжка'],
-        ['Inselhaube', 'островная вытяжка'],
-        ['Flachschirmhaube', 'вытяжка с выдвижным экраном'],
-        ['Lüfterbaustein', 'встраиваемая вытяжка'],
-        ['Vollintegriert', 'полновстраиваемая'],
-        ['Teilintegriert', 'частично встраиваемая'],
-        ['Freistehend', 'отдельностоящий'],
-        ['Einbaugerät', 'встраиваемый прибор'],
-        ['Unabhängig', 'независимая (автономная)'],
-        ['Power-Funktion', 'режим повышенной мощности Power'],
-        ['Gefrorenes Gemüse', 'замороженные овощи'],
-        ['Frisches Gemüse', 'свежие овощи'],
-        ['Kartoffeln', 'картофель'],
-        ['Geflügel', 'птица'],
-        ['Fleisch', 'мясо'],
-        ['Fisch', 'рыба'],
-        ['Popcorn', 'попкорн'],
-        ['Pizza', 'пицца'],
-        ['Milchaufschäumer', 'капучинатор'],
-        ['Kaffeepads', 'чалды (кофейные таблетки)'],
-        ['Machkaffee', 'молотый кофе'],
-        ['Mahlkaffee', 'молотый кофе'],
-        ['Kapseln', 'капсулы'],
-        ['LED-Display', 'светодиодный дисплей'],
-        ['LED Betriebsanzeige', 'светодиодный индикатор работы'],
-        ['Digitale Betriebsanzeige', 'цифровой индикатор работы'],
-        ['Restzeitanzeige', 'индикатор оставшегося времени'],
-        ['Vorschlagstemperatur', 'рекомендуемая температура'],
-        ['Innenbeleuchtung', 'внутреннее освещение'],
-        ['Art der Beleuchtung', 'тип освещения'],
-        ['Beleuchtungsart', 'тип освещения'],
-        ['Warnsignalton', 'звуковой сигнал предупреждения'],
-        ['Touch control Bedienung', 'сенсорное управление Touch control'],
-        ['Touch control', 'сенсорное управление Touch control'],
-        ['mit Drehknebel', 'с поворотной ручкой'],
-        ['Drehknebel', 'поворотная ручка'],
-        ['Zeitschaltuhr', 'таймер'],
-        ['Schaltuhr', 'таймер'],
-        ['Kombirost', 'комбинированная решетка'],
-        ['verchromt', 'хромированный'],
-        ['Drehteller', 'поворотный стол (блюдо)'],
-        ['Bruttovolumen', 'объем брутто'],
-        ['Nettogewicht', 'вес нетто'],
-        ['Bruttogewicht', 'вес брутто'],
-        ['Netzspannung', 'напряжение сети'],
-        ['Netzfrequenz', 'частота сети'],
-        ['Energiequelle', 'источник энергии'],
-        ['Produktlinie', 'линейка (коллекция)'],
-        ['Mikrowellentyp', 'тип микроволновой печи'],
-        ['Backofentyp', 'тип духовки'],
-        ['Gerätetyp', 'тип прибора'],
-        ['Ausführung', 'исполнение'],
-        ['Elektronische', 'электронное'],
-        ['Elektronischer', 'электронный'],
-        ['Steuerung', 'управление'],
-        ['Betriebsanzeige', 'индикатор работы'],
-        ['Bedienung', 'управление'],
-        ['Beleuchtung', 'освещение'],
-        ['Sonderfunktionen', 'специальные функции'],
-        ['Glaskeramik', 'стеклокерамика'],
-        ['Induktion', 'индукционная'],
-        ['Gusseisen', 'чугун'],
-        ['Garraum', 'рабочая камера'],
-        ['Edelstahl', 'нержавеющая сталь'],
-        ['Quarzgrill', 'кварцевый гриль'],
-        ['Heißluft', 'горячий воздух (конвекция)'],
-        ['Auftauen', 'размораживание'],
-        ['Automatik', 'автоматика'],
-        ['Schwarzes', 'черное'],
-        ['Schwarz', 'черный'],
-        ['Weisses', 'белое'],
-        ['Weißes', 'белое'],
-        ['Weiss', 'белый'],
-        ['Weiß', 'белый'],
-        ['Elfenbein', 'слоновая кость'],
-        ['Anthrazit', 'антрацит'],
-        ['Metall', 'металл'],
-        ['Bronze', 'бронза'],
-        ['Glas', 'стекло'],
-        ['Dekor', 'декор'],
-        ['Lampen', 'лампы'],
-        ['Lampe', 'лампа'],
-        ['Programmen', 'программ'],
-        ['Programme', 'программы'],
-        ['Mikrowelle', 'микроволновая печь'],
-        ['Grill', 'гриль'],
-        ['Elektro', 'электрический'],
-        ['Display', 'дисплей'],
-        ['Empire', 'Эмпайр (Empire)'],
-        ['Retro', 'Ретро (Retro)'],
-        ['Classico', 'Классико (Classico)'],
-        ['Simplicity', 'Симплисити (Simplicity)'],
-        ['Stück', 'шт.'],
-        ['ja', 'да / есть'],
-        ['nein', 'нет'],
-        ['mit', 'с'],
-        ['für', 'для'],
-        ['und', 'и'],
-        ['oder', 'или'],
-        ['über', 'через'],
-        ['bei', 'по'],
-        ['der', ''],
-        ['die', ''],
-        ['das', ''],
-        ['St', 'шт.'],
-        ['cm', 'см'],
-        ['kg', 'кг'],
-        ['Hz', 'Гц'],
-        ['kW', 'кВт'],
-        ['W', 'Вт'],
-        ['V', 'В'],
-        ['L', 'л']
-    ];
-
-    function escRe(s) { return s.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&'); }
-
-    function translateDe(val) {
-        const s = String(val || '').trim();
-        if (!s || s === '—') return '';
-        if (/^[\d\s.,×xX\-–—+\/()]+$/.test(s)) return '';
-        let out = s;
-        for (const [from, to] of DE_TR_PHRASES) {
-            const re = from.length <= 4 ? new RegExp('\\b' + escRe(from) + '\\b', 'gi') : new RegExp(escRe(from), 'gi');
-            out = out.replace(re, to);
+/* ==================== ЦВЕТА / МОДЕЛЬ ==================== */
+const COLOR_DEFS = [
+    { key: 'ivory', label: 'слоновая кость', re: /слоновая кость|elfenbein|ivory|бежев|beige|cream|кремов/i },
+    { key: 'anthracite', label: 'антрацит', re: /антрацит|anthrazit|antrazit/i },
+    { key: 'bronze', label: 'бронза/золото', re: /бронз|bronze|античное золото|altgold|\bgold\b|золот/i },
+    { key: 'inox', label: 'нержавеющая сталь', re: /нерж|inox|edelstahl|stainless|silver|серебр|серый|\bgrey\b|\bgray\b/i },
+    { key: 'black', label: 'черный', re: /черн|black|schwarz|noir/i },
+    { key: 'white', label: 'белый', re: /бел|white|weiss|weiß|blanc/i },
+    { key: 'red', label: 'красный', re: /красн|\brot\b|\bred\b/i },
+    { key: 'brown', label: 'коричневый', re: /коричнев|braun|brown/i },
+    { key: 'blue', label: 'синий', re: /синий|голуб|blau|\bblue\b/i },
+    { key: 'green', label: 'зеленый', re: /зелен|grun|grün|\bgreen\b/i }
+];
+function detectColor(t) { const s = String(t || ''); if (!s) return null; for (const c of COLOR_DEFS) if (c.re.test(s)) return c; return null; }
+function colorFromSpecs(sp) {
+    if (!sp) return null;
+    for (const k of Object.keys(sp)) {
+        const kn = normKey(k);
+        if (kn === 'цвет' || kn === 'farbe' || kn === 'цвет корпуса' || kn === 'ausfuehrung' || kn === 'исполнение') { const c = detectColor(sp[k]); if (c) return c; }
+    }
+    return null;
+}
+function colorHintFromModel(m) { return /elf/i.test(String(m || '')) ? COLOR_DEFS[0] : null; }
+function latinize(s) {
+    const m = { 'А': 'A', 'В': 'B', 'С': 'C', 'Е': 'E', 'Н': 'H', 'Р': 'P', 'Т': 'T', 'О': 'O', 'Х': 'X', 'К': 'K', 'М': 'M', 'а': 'A', 'е': 'E', 'о': 'O', 'р': 'P', 'с': 'C', 'х': 'X', 'к': 'K', 'м': 'M' };
+    return String(s || '').replace(/[АВСЕНРТОХКМаеорсхкм]/g, c => m[c] || c);
+}
+const MODEL_STOP = /^(kaiser|духов|шкаф|панел|плит|вытяж|печь|холодильн|посудомоеч|кофемашин|чайник|тостер|open|foto|side|by|retro|modern|avantgarde|art|deco|empire|classico|simplicity|black|white|schwarz|weiss|elfenbein|anthrazit|bronze|inox|edelstahl|варочная|индукционная|электрическая|газовая|микроволновая|встраиваемый|встраиваемая)$/i;
+function extractModel(text) {
+    let s = String(text || '').replace(/https?:\/\/[^\s]+/gi, ' ').replace(/\.html?/gi, ' ');
+    try { s = decodeURIComponent(s); } catch (e) {}
+    const sM = s.match(/\b(S\s*\d{2}\s*[A-Z]{1,2}\s*\d{2,4}(?:\s+[A-Z0-9]+)?)\b/i);
+    if (sM) return sM[1].replace(/\s+/g, ' ').toUpperCase().trim();
+    const m = s.match(/\b([A-ZА-Я]{1,4})\s*[-_]?\s*(\d{2,5}[A-ZА-Я0-9]*)((?:\s+[A-ZА-Яa-zа-я]{1,6}){0,3})/i);
+    if (m) {
+        let res = latinize(m[1]).toUpperCase() + ' ' + latinize(m[2]).toUpperCase();
+        if (m[3]) for (const t of m[3].trim().split(/\s+/)) {
+            if (MODEL_STOP.test(t)) break;
+            if (/[a-zа-я]/.test(t) && t.length > 6) break;
+            res += ' ' + latinize(t).toUpperCase();
         }
-        out = out.replace(/\s{2,}/g, ' ').replace(/\s+([,.;)])/g, '$1').trim();
-        return out.toLowerCase() === s.toLowerCase() ? '' : out;
+        return res.trim();
     }
+    return '';
+}
+function modelKey(m) { try { m = decodeURIComponent(m); } catch (e) {} return String(latinize(m) || '').toUpperCase().replace(/[^A-Z0-9]+/g, ''); }
+function modelCore(m) { const k = modelKey(m); const mm = k.match(/^([A-Z]{1,4}\d{2,5})/); return mm ? mm[1] : k; }
 
-    function deCell(val) {
-        const tr = translateDe(val);
-        return escapeHtml(val) + (tr ? `<div class="ks-de-tr">↳ ${escapeHtml(tr)}</div>` : '');
-    }
-
-    function latinize(s) {
-        const m = { 'А': 'A', 'В': 'B', 'С': 'C', 'Е': 'E', 'Н': 'H', 'Р': 'P', 'Т': 'T', 'О': 'O', 'Х': 'X', 'К': 'K', 'М': 'M',
-                    'а': 'A', 'е': 'E', 'о': 'O', 'р': 'P', 'с': 'C', 'х': 'X', 'к': 'K', 'м': 'M' };
-        return String(s || '').replace(/[АВСЕНРТОХКМаеорсхкм]/g, c => m[c] || c);
-    }
-
-    function parseFlexibleNumber(s) {
-        const m = String(s || '').replace(',', '.').match(/-?\d+(?:\.\d+)?/);
-        return m ? Number(m[0]) : null;
-    }
-
-    function parseAllNumbers(s) {
-        const m = String(s || '').replace(/,/g, '.').match(/\d+(?:\.\d+)?/g);
-        return m ? m.map(Number).filter(n => isFinite(n)) : [];
-    }
-
-    function isYes(s) {
-        const v = String(s || '').toLowerCase().trim();
-        return /^(да|есть|yes|ja|\+|включено)(\s*,|\s|$)/.test(v);
-    }
-
-    function isNo(s) {
-        const v = String(s || '').toLowerCase().trim();
-        return /^(нет|отсутствует|no|nein|—|-)(\s*,|\s|$)/.test(v);
-    }
-
-    function splitSubItems(val) {
-        if (!val) return [];
-        return String(val)
-            .split(/[\n,;•·\/]+/)
-            .map(s => s.replace(/^[-–—\s]+/, '').trim())
-            .filter(s => s.length > 1 && !/^(и|или|с|со|в)$/i.test(s));
-    }
-
-    function canonicalTerm(s) {
-        const l = String(s || '').toLowerCase().replace(/ё/g, 'е').trim();
-        if (/черн|black|schwarz/.test(l)) return 'черный';
-        if (/бел|white|weiss|weiß/.test(l)) return 'белый';
-        if (/нерж|inox|edelstahl|серебр|сталь|silver|серый/.test(l)) return 'нержавеющая сталь';
-        if (/антрацит|anthrazit/.test(l)) return 'антрацит';
-        if (/слоновая кость|elfenbein|ivory/.test(l)) return 'слоновая кость';
-        if (/античное золото|antique gold|altgold|золото|bronze|бронза/.test(l)) return 'античное золото';
-        if (/электрон|elektron|intelligent system|logic control/.test(l)) return 'электронное';
-        if (/механич|mechan/.test(l)) return 'механическое';
-        if (/поворотн|ручк|knebel|drehknebel|schalter/.test(l)) return 'поворотные';
-        if (/сенсор|touch|sensorgesteuert|slider/.test(l)) return 'сенсорные';
-        if (/led|lcd|digital|цифров/.test(l)) return 'цифровой';
-        if (/quarz|кварц/.test(l)) return 'кварцевый';
-        if (/heissluft|конвекц|hot air|umluf/.test(l)) return 'конвекция';
-        if (/multifunktions/.test(l)) return 'многофункциональная';
-        if (/verchromt|хром/.test(l)) return 'хромированная';
-        if (/auftau|размороз/.test(l)) return 'размораживание';
-        if (/kindersicherung/.test(l)) return 'блокировка от детей';
-        if (/легкоочищ|легкая очистка|easy-clean|hypoallergen|antiallerg|self-clean/.test(l)) return 'легкоочищающаяся эмаль';
-        if (/каталитич|katalytisch/.test(l)) return 'каталитическая';
-        if (/пиролиз|pyrolyse/.test(l)) return 'пиролиз';
-        if (/трехслойн|трёхслойн|dreifach|3 стекла|3-fach/.test(l)) return '3';
-        if (/двухслойн|zweifach|2 стекла|2-fach/.test(l)) return '2';
-        if (/четырехслойн|vierfach|4 стекла|4-fach/.test(l)) return '4';
-        if (/nofrost|no frost|total no frost|full no-frost/.test(l)) return 'nofrost';
-        if (/закаленное стекло|glaskochstelle/.test(l)) return 'закаленное стекло';
-        if (/стеклокерамик|glaskeramik|schott ceran/.test(l)) return 'стеклокерамика';
-        if (/чугун|gusseisen/.test(l)) return 'чугун';
-        if (/встраиваем|einbau|vollintegriert/.test(l)) return 'встраиваемая';
-        if (/отдельностоящ|freistehend/.test(l)) return 'отдельностоящий';
-        if (/инвертор|inverter/.test(l)) return 'инверторный';
-        if (/kaminhaube|каминн|купольн/.test(l)) return 'купольная';
-        if (/unabhaengig|unabhängig|независим/.test(l)) return 'независимая';
-        if (/siebtraeger|siebträger|рожков/.test(l)) return 'рожковая';
-        if (/weinkuehlschrank|weinkühlschrank|винный шкаф/.test(l)) return 'винный шкаф';
-        return l;
-    }
-
-    function itemMatchesText(item, targetText) {
-        const ci = canonicalTerm(item);
-        const ct = canonicalTerm(targetText);
+/* ==================== ЧИСЛА / ТЕКСТ ==================== */
+function parseFlexibleNumber(s) { const m = String(s || '').replace(',', '.').match(/-?\d+(?:\.\d+)?/); return m ? Number(m[0]) : null; }
+function parseAllNumbers(s) { const m = String(s || '').replace(/,/g, '.').match(/\d+(?:\.\d+)?/g); return m ? m.map(Number).filter(isFinite) : []; }
+function isYes(s) { return /^(да|есть|yes|ja|vorhanden|\+|включено)(\s*,|\s|$)/i.test(String(s || '').trim()); }
+function isNo(s) { return /^(нет|отсутствует|no|nein|nicht vorhanden|—|-)(\s*,|\s|$)/i.test(String(s || '').trim()); }
+function splitSubItems(v) { if (!v) return []; return String(v).split(/[\n,;•·\/]+/).map(s => s.replace(/^[-–—\s]+/, '').trim()).filter(s => s.length > 1 && !/^(и|или|с|со|в)$/i.test(s)); }
+function canonicalTerm(s) {
+    const l = String(s || '').toLowerCase().replace(/ё/g, 'е').trim();
+    if (/черн|black|schwarz/.test(l)) return 'черный';
+    if (/бел|white|weiss|weiß/.test(l)) return 'белый';
+    if (/нерж|inox|edelstahl|серебр|сталь|silver|серый/.test(l)) return 'нержавеющая сталь';
+    if (/антрацит|anthrazit|antrazit/.test(l)) return 'антрацит';
+    if (/слоновая кость|elfenbein|ivory|бежев|beige/.test(l)) return 'слоновая кость';
+    if (/античное золото|antique gold|altgold|золото|bronze|бронза/.test(l)) return 'античное золото';
+    if (/домино|domino/.test(l)) return 'домино';
+    if (/арт[- ]?деко|art deco/.test(l)) return 'арт-деко';
+    if (/авангард|avantgarde/.test(l)) return 'авангард';
+    if (/ретро|retro/.test(l)) return 'ретро';
+    if (/эмпайр|empire/.test(l)) return 'эмпайр';
+    if (/классико|classico/.test(l)) return 'классико';
+    if (/симплисити|simplicity/.test(l)) return 'симплисити';
+    if (/модерн|modern/.test(l)) return 'модерн';
+    if (/электрон|elektron|intelligent system|logic control/.test(l)) return 'электронное';
+    if (/механич|mechan/.test(l)) return 'механическое';
+    if (/поворотн|ручк|knebel|drehknebel|schalter/.test(l)) return 'поворотные';
+    if (/сенсор|touch|sensorgesteuert|slider/.test(l)) return 'сенсорные';
+    if (/led|lcd|digital|цифров/.test(l)) return 'цифровой';
+    if (/quarz|кварц/.test(l)) return 'кварцевый';
+    if (/heissluft|конвекц|hot air|umluf|горячего воздуха/.test(l)) return 'конвекция';
+    if (/multifunktions/.test(l)) return 'многофункциональная';
+    if (/verchromt|хром/.test(l)) return 'хромированная';
+    if (/auftau|размороз/.test(l)) return 'размораживание';
+    if (/kindersicherung/.test(l)) return 'блокировка от детей';
+    if (/легкоочищ|легкая очистка|easy-clean|hypoallergen|antiallerg|self-clean/.test(l)) return 'легкоочищающаяся эмаль';
+    if (/каталитич|katalytisch/.test(l)) return 'каталитическая';
+    if (/пиролиз|pyrolyse/.test(l)) return 'пиролиз';
+    if (/трехслойн|трёхслойн|dreifach|3fach|3 стекла|3-fach/.test(l)) return '3';
+    if (/двухслойн|zweifach|2fach|2 стекла|2-fach/.test(l)) return '2';
+    if (/четырехслойн|vierfach|4fach|4 стекла|4-fach/.test(l)) return '4';
+    if (/nofrost|no frost|total no frost|full no-frost/.test(l)) return 'nofrost';
+    if (/закаленное стекло|glaskochstelle/.test(l)) return 'закаленное стекло';
+    if (/стеклокерамик|glaskeramik|schott ceran|керамик/.test(l)) return 'стеклокерамика';
+    if (/чугун|gusseisen/.test(l)) return 'чугун';
+    if (/встраиваем|einbau|vollintegriert/.test(l)) return 'встраиваемая';
+    if (/отдельностоящ|freistehend/.test(l)) return 'отдельностоящий';
+    if (/инвертор|inverter/.test(l)) return 'инверторный';
+    if (/индукцион|induktion/.test(l)) return 'индукционная';
+    return l;
+}
+function itemMatchesText(item, target) {
+    const ci = canonicalTerm(item);
+    for (const ct of [canonicalTerm(target), canonicalTerm(translateDe(target) || target)]) {
+        if (!ct) continue;
         if (ct.includes(ci) || ci.includes(ct)) return true;
-        const tokens = ci.split(/\s+/).filter(t => t.length > 2);
-        if (tokens.length && tokens.every(t => ct.includes(t))) return true;
-        return false;
+        const tk = ci.split(/\s+/).filter(t => t.length > 2);
+        if (tk.length && tk.every(t => ct.includes(t))) return true;
     }
+    return false;
+}
+function heatingClass(s) {
+    const t = String(s || '');
+    if (/индукц|indukt|induc/i.test(t)) return 'ind';
+    if (/газ|\bgas\b/i.test(t)) return 'gas';
+    if (/инфракрасн|infrared|hi-?light|hilight|radiant|радиант|ленточн|электр|elektro|electric|керам|glaskeramik|glass|vitro/i.test(t)) return 'elec';
+    return null;
+}
+function heatingFromSpecs(sp, isDe) {
+    if (!sp) return null;
+    const keyRe = isDe ? /kochfeldtyp|heizelemente|oberflaeche|kochzonen|kochfeld|heizart/i : /тип|описание конфорок|конфорк|heizelemente|kochfeldtyp|поверхност/i;
+    for (const [k, v] of Object.entries(sp)) {
+        const kn = normKey(k);
+        if (/geraetetyp|bauform|unabhaengig|независим/.test(kn)) continue;
+        if (!keyRe.test(kn)) continue;
+        const cls = heatingClass(v) || heatingClass(k);
+        if (cls) return { cls, val: v };
+    }
+    return null;
+}
+function isHeatingRow(name, val) {
+    const kn = normKey(name);
+    if (/тип конфорок|тип варочной|тип поверхности|тип нагрева|тип панели/.test(kn)) return true;
+    if (kn === 'тип' && heatingClass(val)) return true;
+    return false;
+}
 
-    function extractDimension(specsMap, axis) {
-        for (const [k, rawVal] of Object.entries(specsMap)) {
-            const kn = normKey(k);
-            const isPackage = kn.includes('упаковк') || kn.includes('verpackung');
-            if (isPackage) continue;
+/* ==================== СПЕЦ. РЕЖИМЫ / ПРОГРАММЫ ==================== */
+const PROGRAMS = [
+    { key: 'porridge', labels: ['каша', 'каши', 'овсянка', 'гречка', 'рисовая каша'], re: /каш|porridge|brei\b|congee/i },
+    { key: 'meat', labels: ['мясо', 'мясные блюда', 'говядина', 'свинина', 'баранина'], re: /мяс|fleisch|meat|beef|pork|lamb/i },
+    { key: 'poultry', labels: ['птица', 'курица', 'куриные блюда', 'индейка'], re: /птиц|куриц|индейк|poultry|geflügel|gefluegel|chicken|huhn|ente|duck/i },
+    { key: 'fish', labels: ['рыба', 'рыбные блюда', 'морепродукты', 'креветки'], re: /рыб|морепродукт|креветк|fisch|fish|seafood|shrimp|prawn/i },
+    { key: 'potato', labels: ['картошка', 'картофель', 'картофельные блюда'], re: /картоф|картош|potato|kartoffel/i },
+    { key: 'pizza', labels: ['пицца'], re: /пицц|pizza/i },
+    { key: 'veg', labels: ['овощи', 'свежие овощи', 'замороженные овощи', 'овощные блюда', 'зелень'], re: /овощ|зелен|gemüse|gemuse|vegetable|greens/i },
+    { key: 'baby', labels: ['детское питание', 'питание для детей', 'стерилизация'], re: /детск|стерилизац|babyfood|babykost|babynahrung|säugling|saugling|infant|sterilis/i },
+    { key: 'popcorn', labels: ['попкорн'], re: /попкорн|popcorn/i },
+    { key: 'liquids', labels: ['жидкости', 'напитки', 'вода', 'молоко', 'чай', 'кофе'], re: /жидкост|напит|молоко|beverage|drink|liquid|flüssigkeit|flussigkeit|milk/i },
+    { key: 'defrost', labels: ['размораживание', 'разморозка', 'оттаивание'], re: /размораж|размороз|оттаива|auftau|defrost|decongel/i },
+    { key: 'reheat', labels: ['разогрев', 'подогрев', 'разогревание'], re: /разогрев|подогрев|reheat|aufwärm|aufwarm|erwärm|erwarm/i },
+    { key: 'grill', labels: ['гриль'], re: /гриль|grill|gril/i },
+    { key: 'convection', labels: ['конвекция', 'горячий воздух'], re: /конвекц|горяч(его|ий|ем) воздух|heißluft|heissluft|hot air|convection/i },
+    { key: 'bake', labels: ['выпечка', 'хлеб', 'булочки', 'кексы', 'пирог', 'пирожки', 'тесто'], re: /выпечк|хлеб|булоч|кекс|пирог|пирожк|тест|backen|baking|bread|brot|brötchen|brotchen|dough|teig|cake/i },
+    { key: 'yogurt', labels: ['йогурт', 'йогуртница'], re: /йогурт|yogurt|yoghurt|joghurt/i },
+    { key: 'fruit', labels: ['фрукты', 'ягоды'], re: /фрукт|ягод|fruit|obst|berry|beeren/i },
+    { key: 'soup', labels: ['суп', 'бульон'], re: /суп\b|бульон|soup|suppe|broth/i },
+    { key: 'rice', labels: ['рис', 'рисовые блюда'], re: /\bрис\b|rice|reis/i },
+    { key: 'pasta', labels: ['макароны', 'паста', 'лапша'], re: /макарон|паст|лапш|pasta|nudel|noodle/i },
+    { key: 'egg', labels: ['яйца', 'омлет'], re: /яйц|омлет|egg|eier|omelet/i },
+    { key: 'chocolate', labels: ['шоколад'], re: /шоколад|chocolate|schokolade/i },
+    { key: 'cheese', labels: ['сыр', 'сырники'], re: /сыр|cheese|käse|kase/i },
+    { key: 'sauce', labels: ['соус'], re: /соус|sauce|soße|sosse/i },
+    { key: 'jam', labels: ['варенье', 'джем'], re: /варень|джем|jam|marmelade/i },
+    { key: 'semi', labels: ['полуфабрикаты', 'замороженные продукты'], re: /полуфабрикат|замороженн(ые|ых) продукт|frozen food|tiefkühlkost|tiefkuhlkost/i },
+    { key: 'steam', labels: ['приготовление на пару', 'пар', 'на пару'], re: /на пару|паровар|steam|dampf|vapeur/i },
+    { key: 'stew', labels: ['тушение', 'томление', 'рагу'], re: /тушен|томлен|рагу|stew|schmoren|braising/i }
+];
+function findProgram(name) { const nn = normKey(name); return PROGRAMS.find(p => p.labels.includes(nn)) || null; }
+function isProgramAlias(name) { return !!findProgram(name); }
+const PROGRAM_GROUP_RE = /специальн|режим|программ|автопрограмм|special|program/i;
+function programPool(src) {
+    if (!src) return '';
+    return ((src.descItems || []).join(' ; ') + ' ' + (src.descText || '')).trim();
+}
+function programPresence(name, src) {
+    const pool = programPool(src);
+    if (!pool) return null;
+    const prog = findProgram(name);
+    if (prog) return prog.re.test(pool);
+    const nn = normKey(name);
+    const low = pool.toLowerCase();
+    if (low.includes(nn)) return true;
+    const stem = nn.slice(0, Math.min(6, Math.max(4, nn.length - 2)));
+    return stem.length >= 4 && low.includes(stem);
+}
 
-            if ((axis === 'height' && (kn === 'высота' || kn === 'hoehe' || kn === 'hohe')) ||
-                (axis === 'width' && (kn === 'ширина' || kn === 'breite')) ||
-                (axis === 'depth' && (kn === 'глубина' || kn === 'tiefe'))) {
-                const n = parseFlexibleNumber(rawVal);
-                if (n != null) return n >= 150 ? n / 10 : n;
-            }
-
-            if (kn.includes('габарит') || kn.includes('размер') || kn.includes('geraetema') || kn.includes('geratema') || kn.includes('abmessung') || kn.includes('kochfeldma')) {
-                const nums = parseAllNumbers(rawVal);
-                if (nums.length >= 2) {
-                    const normNums = nums.map(n => n >= 150 ? n / 10 : n);
-                    if (kn.includes('шxгxв') || kn.includes('шхгхв') || kn.includes('b x t x h') || kn.includes('bxtxh')) {
-                        if (axis === 'width') return normNums[0];
-                        if (axis === 'depth') return normNums[1];
-                        if (axis === 'height' && normNums[2]) return normNums[2];
-                    } else if (kn.includes('вxшxг') || kn.includes('вхшхг') || kn.includes('h x b x t') || kn.includes('hxbxt')) {
-                        if (axis === 'height') return normNums[0];
-                        if (axis === 'width') return normNums[1];
-                        if (axis === 'depth') return normNums[2];
-                    } else if (kn.includes('b x t') || kn.includes('ш х г')) {
-                        if (axis === 'width') return normNums[0];
-                        if (axis === 'depth') return normNums[1];
-                    } else {
-                        if (axis === 'height' && normNums.length >= 3) return normNums.find(n => n > 58 && n < 205) || normNums[0];
-                        if (axis === 'width') return normNums.find(n => (n >= 28 && n <= 95)) || normNums[1];
-                        if (axis === 'depth') return normNums.find(n => (n >= 30 && n <= 75)) || normNums[2];
-                    }
+/* ==================== ГАБАРИТЫ ==================== */
+function extractDimension(sp, axis) {
+    for (const [k, rv] of Object.entries(sp)) {
+        const kn = normKey(k);
+        if (kn.includes('упаковк') || kn.includes('verpackung')) continue;
+        const sc = unitScale(k, rv);
+        if ((axis === 'height' && (kn === 'высота' || kn === 'hoehe' || kn === 'hohe')) ||
+            (axis === 'width' && (kn === 'ширина' || kn === 'breite')) ||
+            (axis === 'depth' && (kn === 'глубина' || kn === 'tiefe'))) {
+            const n = parseFlexibleNumber(rv); if (n != null) return toCmN(n, sc);
+        }
+        if (kn.includes('габарит') || kn.includes('размер') || kn.includes('geraetema') || kn.includes('geratema') || kn.includes('abmessung') || kn.includes('kochfeldma')) {
+            const nums = parseAllNumbers(rv).map(n => toCmN(n, sc));
+            if (nums.length >= 2) {
+                const hbt = kn.includes('h x b x t') || kn.includes('hxbxt') || kn.includes('вxшxг') || kn.includes('вхшхг');
+                const bth = kn.includes('b x t x h') || kn.includes('bxtxh') || kn.includes('шxгxв') || kn.includes('шхгхв');
+                const bt = kn.includes('b x t') || kn.includes('ш х г') || kn.includes('шxг');
+                if (hbt && nums.length >= 3) { if (axis === 'height') return nums[0]; if (axis === 'width') return nums[1]; if (axis === 'depth') return nums[2]; }
+                else if (hbt && nums.length === 2) { if (axis === 'width') return nums[0]; if (axis === 'depth') return nums[1]; return null; }
+                else if (bth) { if (axis === 'width') return nums[0]; if (axis === 'depth') return nums[1]; if (axis === 'height' && nums[2]) return nums[2]; }
+                else if (bt) { if (axis === 'width') return nums[0]; if (axis === 'depth') return nums[1]; }
+                else {
+                    if (axis === 'height' && nums.length >= 3) return nums.find(n => n > 3 && n < 205) || nums[0];
+                    if (axis === 'width') return nums.find(n => n >= 28 && n <= 95) || nums[1];
+                    if (axis === 'depth') return nums.find(n => n >= 30 && n <= 75) || nums[2];
                 }
             }
         }
-        return null;
     }
+    return null;
+}
+function extractPackageDimension(sp, axis) {
+    for (const [k, rv] of Object.entries(sp)) {
+        const kn = normKey(k);
+        if (!kn.includes('упаковк') && !kn.includes('verpackung')) continue;
+        const sc = unitScale(k, rv);
+        if ((axis === 'height' && kn.includes('высота')) || (axis === 'width' && kn.includes('ширина')) || (axis === 'depth' && kn.includes('глубина'))) {
+            const n = parseFlexibleNumber(rv); if (n != null) return toCmN(n, sc);
+        }
+        const nums = parseAllNumbers(rv).map(n => toCmN(n, sc));
+        if (nums.length >= 3) {
+            if (kn.includes('шxгxв') || kn.includes('шхгхв') || kn.includes('b x t x h') || kn.includes('bxtxh')) {
+                if (axis === 'width') return nums[0]; if (axis === 'depth') return nums[1]; if (axis === 'height') return nums[2];
+            } else { if (axis === 'height') return nums[0]; if (axis === 'width') return nums[1]; if (axis === 'depth') return nums[2]; }
+        }
+    }
+    return null;
+}
+function mainDims(v) {
+    const nums = parseAllNumbers(v).map(n => toCmN(n, null));
+    const big = nums.filter(n => n >= 20);
+    return (big.length >= 2 ? big : nums).slice().sort((a, b) => b - a);
+}
 
-    function extractPackageDimension(specsMap, axis) {
-        for (const [k, rawVal] of Object.entries(specsMap)) {
-            const kn = normKey(k);
-            if (!kn.includes('упаковк') && !kn.includes('verpackung')) continue;
-
-            if ((axis === 'height' && kn.includes('высота')) || (axis === 'width' && kn.includes('ширина')) || (axis === 'depth' && kn.includes('глубина'))) {
-                const n = parseFlexibleNumber(rawVal);
-                if (n != null) return n >= 150 ? n / 10 : n;
+/* ==================== КОНФОРКИ ==================== */
+const BURNER_ROW_RE = /(передн|задн|прав|лев|центральн|ближн|дальн)/i;
+const BURNER_AXIS_RE = /(квт|kw|см|cm|диаметр)/i;
+function isBurnerRow(n) { return BURNER_ROW_RE.test(n) && BURNER_AXIS_RE.test(n); }
+function posTokens(t) {
+    const l = String(t || '').toLowerCase(); const s = new Set();
+    if (/передн|ближн|vorne/.test(l)) s.add('front');
+    if (/задн|дальн|hinten/.test(l)) s.add('back');
+    if (/прав|rechts/.test(l)) s.add('right');
+    if (/лев|links/.test(l)) s.add('left');
+    if (/центральн|zentral|mitte|wok/.test(l)) s.add('center');
+    return s;
+}
+function posLabel(s) { const m = { front: 'спереди', back: 'сзади', right: 'справа', left: 'слева', center: 'по центру' }; return Array.from(s).map(p => m[p]).join(' '); }
+function setsEqual(a, b) { if (a.size !== b.size) return false; for (const p of a) if (!b.has(p)) return false; return true; }
+function targetPosFor(ourPos, count) {
+    const has = p => ourPos.has(p);
+    if (count === 3) {
+        if (has('left') && has('front')) return new Set(['front', 'left']);
+        if (has('left') && has('back')) return new Set(['back', 'left']);
+        if (has('right') && !has('left') && !has('front') && !has('back')) return new Set(['right']);
+        return new Set(ourPos);
+    }
+    if (count === 2) {
+        if (has('front') && !has('left') && !has('right')) return new Set(['front', 'center']);
+        if (has('back') && !has('left') && !has('right')) return new Set(['back', 'center']);
+        return new Set(ourPos);
+    }
+    return new Set(ourPos);
+}
+const BURNER_KEY_RE = /описание конфорок|конфорк|kochzonen|kochstellen|heizelemente|flammbereiche|brenner/i;
+const BURNER_POS_KEY_RE = /^(hinten|vorne|links|rechts|mitte|zentral|doppel|передн|задн|прав|лев|центральн)/i;
+const BURNER_SEG_RE = /(?:(\d+)\s*[×xх]\s*)?Ø\s*(\d+(?:[.,]\d+)?)\s*(?:см|cm)\s*[–—-]\s*(\d+(?:[.,]\d+)?)\s*(?:кВт|kW)?\s*(?:\(\s*(?:режим\s*)?(?:POWER|Power-Funktion|Boost(?:er)?)\s*[–—-]?\s*(\d+(?:[.,]\d+)?)\s*(?:кВт|kW)?\s*\))?/gi;
+function parseBurners(sp) {
+    const entries = []; let positional = false, declared = null;
+    if (!sp) return { entries, positional, total: 0 };
+    for (const [k, v] of Object.entries(sp)) {
+        const kn = normKey(k);
+        if (/количество конфорок|anzahl der kochstellen|anzahl der flammbereiche/.test(kn)) { const n = parseFlexibleNumber(v); if (n != null) declared = n; }
+        const isKey = BURNER_KEY_RE.test(kn);
+        const isPos = BURNER_POS_KEY_RE.test(k.trim()) && /Ø|кВт|kW/i.test(v);
+        if (!isKey && !isPos) continue;
+        const kp = posTokens(k); if (kp.size) positional = true;
+        const str = String(v || ''); let m; BURNER_SEG_RE.lastIndex = 0;
+        while ((m = BURNER_SEG_RE.exec(str)) !== null) {
+            const cnt = m[1] ? parseInt(m[1], 10) : 1;
+            const d = parseFloat(m[2].replace(',', '.')), p = parseFloat(m[3].replace(',', '.'));
+            const boost = m[4] ? parseFloat(m[4].replace(',', '.')) : null;
+            const pos = new Set([...kp, ...posTokens(str.slice(Math.max(0, m.index - 40), m.index))]);
+            if (pos.size) positional = true;
+            for (let i = 0; i < cnt; i++) entries.push({ d, p, boost, pos, label: (pos.size ? posLabel(pos) + ': ' : '') + `Ø ${d} см – ${p} кВт` + (boost ? ` (POWER – ${boost} кВт)` : '') });
+        }
+        if (!entries.length && /(\d+)\s*(?:quickheat|induktions|kochzonen|конфор)/i.test(str)) { const n = parseFlexibleNumber(str); if (n != null && declared == null) declared = n; }
+    }
+    return { entries, positional, total: entries.length || declared || 0 };
+}
+function burnerValueMatches(row, e) {
+    const nums = parseAllNumbers(row.val); if (!nums.length) return false;
+    if (row.axis === 'power') return nums.some(x => Math.abs(x - e.p) < 0.15 || (e.boost != null && Math.abs(x - e.boost) < 0.15));
+    return nums.some(x => Math.abs(x - e.d) < 0.6);
+}
+function assignBurners(oursSpecs, names, burn) {
+    const out = {};
+    const rows = names.map(n => {
+        const raw = String(oursSpecs[n] || '');
+        return { name: n, val: raw, axis: /квт|kw/i.test(n) ? 'power' : 'diam', pos: posTokens(n), none: isNo(raw) || raw.trim() === '—' || raw.trim() === '' };
+    });
+    if (!burn || !burn.entries.length) {
+        rows.forEach(r => { out[r.name] = r.none ? { val: 'нет', status: 'ok', note: '' } : { val: null, status: 'only_one', note: '' }; });
+        return out;
+    }
+    const count = burn.total || burn.entries.length;
+    for (const axis of ['power', 'diam']) {
+        const group = rows.filter(r => r.axis === axis);
+        const used = new Set();
+        if (burn.positional) {
+            for (const r of group) {
+                const target = targetPosFor(r.pos, count);
+                const present = target.size ? burn.entries.filter(e => setsEqual(e.pos, target)) : [];
+                if (!present.length) {
+                    out[r.name] = r.none ? { val: 'нет', status: 'ok', note: '' } : { val: null, status: 'only_one', note: 'на оф. сайте нет отдельной зоны с такой позицией' };
+                    continue;
+                }
+                if (r.none) { out[r.name] = { val: present.map(e => e.label).join('; '), status: 'diff', note: 'на оф. сайте эта зона есть' }; continue; }
+                let idx = burn.entries.findIndex((e, i) => !used.has(i) && setsEqual(e.pos, target));
+                if (idx < 0) idx = burn.entries.findIndex(e => setsEqual(e.pos, target));
+                used.add(idx);
+                const e = burn.entries[idx];
+                out[r.name] = { val: e.label, status: burnerValueMatches(r, e) ? 'ok' : 'diff', note: '' };
             }
-
-            const nums = parseAllNumbers(rawVal);
-            if (nums.length >= 3) {
-                const normNums = nums.map(n => n >= 150 ? n / 10 : n);
-                if (kn.includes('шxгxв') || kn.includes('шхгхв') || kn.includes('b x t x h') || kn.includes('bxtxh')) {
-                    if (axis === 'width') return normNums[0];
-                    if (axis === 'depth') return normNums[1];
-                    if (axis === 'height') return normNums[2];
-                } else {
-                    if (axis === 'height') return normNums[0];
-                    if (axis === 'width') return normNums[1];
-                    if (axis === 'depth') return normNums[2];
+        } else {
+            const bound = new Map();
+            for (const r of group) {
+                if (r.none) continue;
+                let best = -1, bs = -1;
+                burn.entries.forEach((e, i) => {
+                    if (used.has(i) || !burnerValueMatches(r, e)) return;
+                    let ov = 0; r.pos.forEach(p => { if (e.pos.has(p)) ov++; });
+                    const sc = ov * 10 + (e.pos.size ? 1 : 0);
+                    if (sc > bs) { bs = sc; best = i; }
+                });
+                if (best >= 0) { used.add(best); bound.set(r.name, best); }
+            }
+            for (const r of group) {
+                if (r.none) { out[r.name] = { val: 'нет', status: 'ok', note: '' }; continue; }
+                if (bound.has(r.name)) { const e = burn.entries[bound.get(r.name)]; out[r.name] = { val: e.label, status: 'ok', note: '' }; }
+                else {
+                    const rem = burn.entries.filter((e, i) => !used.has(i));
+                    out[r.name] = { val: (rem.length ? rem : burn.entries).map(e => e.label).join('; '), status: 'diff', note: 'нет совпадающей конфорки на оф. сайте' };
                 }
             }
         }
-        return null;
     }
+    return out;
+}
 
-    // ===== Разбор конфорок (исправление п. 3: без дублирования на все строки) =====
-    function zoneDirectionTokens(text) {
-        const k = normKey(text);
-        const tokens = [];
-        if (/(?:^|[^а-яa-z])(?:передн[а-я]*|ближн[а-я]*|vorne|front)(?:[^а-яa-z]|$)/.test(k)) tokens.push('front');
-        if (/(?:^|[^а-яa-z])(?:задн[а-я]*|дальн[а-я]*|hinten|rear|back)(?:[^а-яa-z]|$)/.test(k)) tokens.push('back');
-        if (/(?:^|[^а-яa-z])(?:центральн[а-я]*|средн[а-я]*|mitte|zentral|center)(?:[^а-яa-z]|$)/.test(k)) tokens.push('center');
-        if (/(?:^|[^а-яa-z])(?:прав[а-я]*|rechts|right)(?:[^а-яa-z]|$)/.test(k) && !/управлени|справа|направлени/.test(k)) tokens.push('right');
-        if (/(?:^|[^а-яa-z])(?:лев[а-я]*|links|left)(?:[^а-яa-z]|$)/.test(k)) tokens.push('left');
-        return tokens;
-    }
-
-    function splitBurnerSegments(rawText) {
-        const s = String(rawText || '').replace(/\u00a0/g, ' ').trim();
-        if (!s) return [];
-        return s
-            .split(/\n|;|(?=\b\d+\s*[×xх]\s*Ø)|(?=(?<!\d\s*[×xх]\s*)Ø\s*\d)/i)
-            .map(part => part.replace(/\s+/g, ' ').trim())
-            .filter(part => part.length >= 4 && /\d/.test(part));
-    }
-
-    function extractBurnerInfo(specsMap, nameOurs, oursVal) {
-        const ourDirs = zoneDirectionTokens(nameOurs);
-        if (!ourDirs.length) return null;
-
-        // 1. Сначала ищем точное совпадение позиции среди отдельных ключей
-        for (const [k, v] of Object.entries(specsMap)) {
-            const kDirs = zoneDirectionTokens(k);
-            if (kDirs.length && kDirs.length === ourDirs.length && ourDirs.every(d => kDirs.includes(d))) {
-                return v;
+/* ==================== ПРАВИЛА ==================== */
+const SMART_RULES = [
+    { id: 'height', matchOurs: k => k === 'высота' || (k.includes('высота') && !k.includes('упаковк')), extract: s => { const v = extractDimension(s, 'height'); return v != null ? v + ' см' : null; }, compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 1.0 },
+    { id: 'width', matchOurs: k => k === 'ширина' || (k.includes('ширина') && !k.includes('упаковк')), extract: s => { const v = extractDimension(s, 'width'); return v != null ? v + ' см' : null; }, compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 1.0 },
+    { id: 'depth', matchOurs: k => k === 'глубина' || (k.includes('глубина') && !k.includes('упаковк')), extract: s => { const v = extractDimension(s, 'depth'); return v != null ? v + ' см' : null; }, compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 1.5 },
+    { id: 'pack_height', matchOurs: k => k.includes('высота упаковки'), extract: s => { const v = extractPackageDimension(s, 'height'); return v != null ? v + ' см' : null; }, compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 2.0 },
+    { id: 'pack_width', matchOurs: k => k.includes('ширина упаковки'), extract: s => { const v = extractPackageDimension(s, 'width'); return v != null ? v + ' см' : null; }, compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 2.0 },
+    { id: 'pack_depth', matchOurs: k => k.includes('глубина упаковки'), extract: s => { const v = extractPackageDimension(s, 'depth'); return v != null ? v + ' см' : null; }, compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 2.0 },
+    { id: 'niche', matchOurs: k => k.includes('ниши для встраивания') || k.includes('размеры ниши') || k.includes('размеры для встраивания'),
+      extract: s => { for (const [k, v] of Object.entries(s)) { const kn = normKey(k); if (kn.includes('ниши') || kn.includes('встраиван') || kn.includes('nischenma') || kn.includes('einbaumasse') || kn.includes('einbauma')) { const sc = unitScale(k, v); const nums = parseAllNumbers(v).map(n => toCmN(n, sc)); return nums.length ? nums.join(' x ') + ' см' : v; } } return null; },
+      compare: (a, b) => { const na = mainDims(a), nb = mainDims(b); if (na.length >= 2 && nb.length >= 2) return na.slice(0, 2).every((v, i) => Math.abs(v - nb[i]) < 2.0); return null; } },
+    { id: 'volume', matchOurs: k => (k.includes('объем') || k.includes('объём') || k.includes('вместимость')) && !/морозильн|холодильн|камер|gefrier|kuehl/.test(k),
+      extract: s => { let fb = null; for (const [k, v] of Object.entries(s)) { const kn = normKey(k); if (kn.includes('объем') || kn.includes('объём') || kn.includes('volumen') || kn.includes('inhalt') || kn.includes('вместимость')) { if (/морозильн|gefrier|tiefkuehl|холодильн|kuehl|камера|raum|compart/.test(kn)) continue; if (/gesamt|total|brutto|общ/.test(kn)) return v; if (fb == null) fb = v; } } return fb; },
+      compare: (a, b) => { const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b); if (na && nb) return Math.abs(na - nb) < 15; return null; } },
+    { id: 'power_connection', matchOurs: k => k.includes('мощность подключения') || k.includes('потребляемая мощность') || k.includes('энергопотребление') || k.includes('gesamtanschluss'),
+      extract: s => { for (const [k, v] of Object.entries(s)) { const kn = normKey(k); if (kn.includes('потребляемая мощность') || kn.includes('мощность подключения') || kn.includes('gesamtanschluss') || kn.includes('anschlusswert') || kn.includes('leistungsaufnahme') || kn.includes('energieverbrauch') || kn.includes('энергопотребление')) return v; } return null; },
+      compare: (a, b) => { const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b); if (!na || !nb) return null; if (na < 50 && nb >= 100) return Math.abs(na * 1000 - nb) < 80; if (nb < 50 && na >= 100) return Math.abs(na - nb * 1000) < 80; return Math.abs(na - nb) < 0.6; } },
+    { id: 'frequency', matchOurs: k => k.includes('частота'), extract: s => { for (const [k, v] of Object.entries(s)) if (normKey(k).includes('frequenz')) return v; return null; }, compare: (a, b) => { const na = parseAllNumbers(a), nb = parseAllNumbers(b); if (na.length && nb.length) return nb.some(y => na.some(x => Math.abs(x - y) < 6)); return null; } },
+    { id: 'accessories', matchOurs: k => !k.includes('диаметр') && (k.includes('решетка') || k.includes('блюдо') || k.includes('тарелка')),
+      extract: (s, n) => { const no = normKey(n); if (no.includes('диаметр')) return null; const dish = no.includes('блюдо') || no.includes('тарелка'); for (const [k, v] of Object.entries(s)) { const kn = normKey(k); if (dish && kn.includes('drehteller')) return v; if (!dish && (kn.includes('kombirost') || kn.includes('rost'))) return v; } return null; },
+      compare: (a, b) => (isYes(a) && Boolean(b) && !isNo(b)) || (isNo(a) && isNo(b)) || null },
+    { id: 'door_glasses', matchOurs: k => k.includes('стекол') || k.includes('остекление'),
+      extract: s => { for (const [k, v] of Object.entries(s)) { const kn = normKey(k), vn = normKey(v); if (kn.includes('стекол') || kn.includes('остекление') || kn.includes('verglasung')) return v; if (vn.includes('dreifach') || vn.includes('3fach') || vn.includes('трехслойн') || vn.includes('3 стекла')) return '3 (трехслойное)'; } return null; },
+      compare: (a, b) => canonicalTerm(a) === canonicalTerm(b) },
+    { id: 'rails_telescopic', matchOurs: k => k.includes('телескопические направляющие'), extract: s => { for (const [k, v] of Object.entries(s)) { const full = normKey(k + ' ' + v); if (full.includes('телескоп') || full.includes('teleskop')) return isNo(v) ? 'нет' : v; } return null; }, compare: (a, b) => (isYes(a) && isYes(b)) || (isYes(a) && Boolean(b) && !isNo(b)) },
+    { id: 'voltage_range', matchOurs: k => k.includes('напряжение'), extract: s => { for (const [k, v] of Object.entries(s)) { const kn = normKey(k); if (kn.includes('напряжение') || kn.includes('netzspannung') || kn.includes('spannung')) return v; } return null; },
+      compare: (a, b) => { const na = parseFlexibleNumber(a), nb = parseAllNumbers(b); if (na && nb.length >= 2) return na >= Math.min(...nb) && na <= Math.max(...nb); if (na && nb.length === 1) return Math.abs(na - nb[0]) < 15; return null; } }
+];
+const DE_KEY_MAP = [
+    ['geraetemaesse', 'габариты'], ['verpackungsmaesse', 'габариты упаковки'], ['abmessung', 'габариты'],
+    ['nischenmasse', 'размеры ниши'], ['einbaumasse', 'размеры ниши'],
+    ['netzspannung', 'напряжение'], ['spannung', 'напряжение'], ['netzfrequenz', 'частота'], ['frequenz', 'частота'],
+    ['bruttovolumen', 'объем'], ['garraumvolumen', 'объем'], ['volumen', 'объем'], ['inhalt', 'объем'],
+    ['mikrowellenleistung', 'мощность свч'], ['grillleistung', 'мощность гриля'], ['heissluftleistung', 'мощность конвекции'],
+    ['gesamtanschluss', 'мощность подключения'], ['gesamtanschlusswert', 'мощность подключения'], ['anschlusswert', 'мощность подключения'],
+    ['leistungsaufnahme', 'мощность подключения'], ['energieverbrauch', 'энергопотребление'],
+    ['steuerung', 'управление'], ['bedienung', 'управление'], ['display', 'дисплей'],
+    ['innenbeleuchtung', 'освещение'], ['beleuchtung', 'освещение'],
+    ['anzahl der automatikprogramme', 'количество программ'], ['anzahl der programme', 'количество программ'],
+    ['anzahl der sonderfunktionen', 'количество специальных функций'],
+    ['zeitschaltuhr', 'таймер'], ['restzeitanzeige', 'таймер'], ['timer', 'таймер'], ['kurzzeitwecker', 'таймер'],
+    ['drehteller', 'блюдо'], ['kombirost', 'решетка'], ['rost', 'решетка'],
+    ['garraum', 'материал рабочей камеры'], ['tuergriff', 'открывание'], ['tueranschlag', 'сторона открывания двери'],
+    ['produktlinie', 'коллекция'], ['kollektion', 'коллекция'], ['ausfuehrung', 'цвет'], ['farbe', 'цвет'],
+    ['stil', 'стиль'],
+    ['geraetetyp', 'тип'], ['mikrowellentyp', 'тип'], ['backofentyp', 'тип'], ['bauform', 'тип'], ['typ', 'тип'],
+    ['kochfeldtyp', 'тип поверхности'], ['oberflaeche', 'материал поверхности'],
+    ['nettogewicht', 'вес нетто'], ['bruttogewicht', 'вес брутто'], ['gewicht', 'вес'],
+    ['kindersicherung', 'блокировка от детей'], ['energiequelle', 'источник энергии'], ['energieeffizienzklasse', 'класс энергоэффективности'],
+    ['anzahl der kochstellen', 'количество конфорок'], ['anzahl der flammbereiche', 'количество конфорок'],
+    ['kochzonen', 'конфорки'], ['heizelemente', 'конфорки'], ['restwaermeanzeige', 'индикатор остаточного тепла'],
+    ['garantie', 'гарантия'], ['herstellungsland', 'страна-производитель'], ['ursprungsland', 'страна-производитель']
+];
+const OUR_ALIAS = {
+    'стиль': ['стиль', 'stil', 'дизайн'],
+    'коллекция': ['коллекция', 'produktlinie', 'kollektion'],
+    'тип': ['тип', 'geraetetyp', 'bauform', 'mikrowellentyp', 'backofentyp'],
+    'тип управления': ['тип управления', 'steuerung', 'bedienung', 'bedienungsart'],
+    'управление': ['управление', 'steuerung', 'bedienung'],
+    'количество программ': ['количество программ', 'anzahl der programme', 'anzahl der automatikprogramme', 'anzahl der automatik-programmen', 'количество автопрограмм', 'количество специальных функций'],
+    'количество автопрограмм': ['количество автопрограмм', 'anzahl der automatikprogramme', 'количество специальных функций', 'anzahl der sonderfunktionen'],
+    'количество специальных функций': ['количество специальных функций', 'anzahl der sonderfunktionen', 'количество автопрограмм'],
+    'специальные функции': ['специальные функции', 'sonderfunktionen', 'автопрограммы', 'automatik-programmen'],
+    'автоматические программы': ['автоматические программы', 'автопрограммы', 'специальные функции', 'automatikprogramme'],
+    'программы': ['программы', 'programme', 'автопрограммы', 'специальные функции'],
+    'количество уровней мощности': ['количество уровней мощности', 'anzahl der leistungsstufen', 'leistungsstufen', 'количество уровней мощности свч'],
+    'количество уровней мощности свч': ['количество уровней мощности свч', 'anzahl der mikrowellenleistungsstufen'],
+    'количество конфорок': ['количество конфорок', 'anzahl der kochstellen', 'anzahl der flammbereiche', 'kochzonen', 'heizelemente'],
+    'конфорки': ['конфорки', 'kochzonen', 'описание конфорок'],
+    'описание конфорок': ['описание конфорок', 'kochzonen'],
+    'цвет': ['цвет', 'farbe', 'ausfuehrung', 'цвет корпуса'],
+    'исполнение': ['исполнение', 'ausfuehrung'],
+    'материал поверхности': ['материал поверхности', 'oberflaeche'],
+    'материал рабочей камеры': ['материал рабочей камеры', 'garraum'],
+    'внутреннее покрытие': ['внутреннее покрытие', 'garraum', 'innenbeschichtung'],
+    'таймер': ['таймер', 'zeitschaltuhr', 'timer', 'schaltuhr', 'kurzzeitwecker'],
+    'дисплей': ['дисплей', 'display'],
+    'блокировка от детей': ['блокировка от детей', 'kindersicherung'],
+    'индикатор остаточного тепла': ['индикатор остаточного тепла', 'restwaermeanzeige'],
+    'конвекция': ['конвекция', 'heissluft', 'система горячего воздуха'],
+    'гриль': ['гриль', 'grill', 'quarzgrill'],
+    'размораживание по весу': ['размораживание по весу', 'разморозка по весу', 'auftauen nach gewicht'],
+    'автоматическое размораживание': ['автоматическое размораживание', 'auftauautomatik'],
+    'мощность подключения': ['мощность подключения', 'энергопотребление', 'gesamtanschlusswert', 'gesamtanschluss', 'anschlusswert', 'leistungsaufnahme'],
+    'энергопотребление': ['энергопотребление', 'мощность подключения', 'energieverbrauch', 'gesamtanschluss'],
+    'напряжение': ['напряжение', 'netzspannung', 'spannung'],
+    'частота': ['частота', 'netzfrequenz', 'frequenz'],
+    'вес нетто': ['вес нетто', 'nettogewicht'], 'вес брутто': ['вес брутто', 'bruttogewicht'], 'вес': ['вес', 'gewicht'],
+    'габариты': ['габариты', 'geraetemaesse', 'abmessung'],
+    'габариты упаковки': ['габариты упаковки', 'размер упаковки', 'verpackungsmaesse'],
+    'размеры ниши': ['размеры ниши', 'минимальные размеры для встраивания', 'nischenmasse', 'einbaumasse'],
+    'страна-производитель': ['страна-производитель', 'herstellungsland', 'ursprungsland'],
+    'гарантия': ['гарантия', 'garantie'], 'источник энергии': ['источник энергии', 'energiequelle'],
+    'класс энергоэффективности': ['класс энергоэффективности', 'energieeffizienzklasse'],
+    'объем': ['объем', 'volumen', 'bruttovolumen', 'garraumvolumen', 'inhalt', 'вместимость'],
+    'объем морозильной камеры': ['объем морозильной камеры', 'объем морозильного отделения', 'gefrierraumvolumen', 'volumen gefrierraum', 'gefrierraum', 'tiefkuehlfaecher', 'summe der volumen der tiefkuehlfaecher'],
+    'объем холодильной камеры': ['объем холодильной камеры', 'объем холодильного отделения', 'kuehlraumvolumen', 'volumen kuehlraum', 'kuehlraum', 'summe der volumen der kuehlfaecher']
+};
+const QUALIFIERS = ['упаковк', 'verpackung', 'ниш', 'nischen', 'встраиван', 'einbau', 'подключен', 'anschluss', 'управлен', 'steuerung', 'bedienung', 'фурнитур', 'грил', 'grill', 'свч', 'mikrowelle', 'конвекц', 'heissluft', 'передн', 'vorne', 'задн', 'hinten', 'прав', 'rechts', 'лев', 'links', 'центральн', 'mitte', 'диаметр', 'durchmesser', 'камер', 'холодильн', 'морозильн', 'нетто', 'netto', 'брутто', 'brutto'];
+function qualifierSig(kn) { const s = new Set(); for (const q of QUALIFIERS) if (kn.includes(q)) s.add(q); return s; }
+function sigEqual(a, b) { if (a.size !== b.size) return false; for (const x of a) if (!b.has(x)) return false; return true; }
+function extractOfficialValue(nameOurs, sp) {
+    if (!sp || !Object.keys(sp).length) return null;
+    const no = normKey(nameOurs);
+    if (/объем|объём|volumen|volume/.test(no)) {
+        const isFr = /морозильн|gefrier|tiefkuehl|freezer|congel/.test(no);
+        const isCo = /холодильн|kuehl|kuhl|fridge|refriger|cool/.test(no);
+        if (isFr || isCo) {
+            const cre = isFr ? /морозильн|gefrier|tiefkuehl|freezer|congel/ : /холодильн|kuehl|kuhl|fridge|refriger|cool/;
+            for (const [k, v] of Object.entries(sp)) {
+                const kn = normKey(k);
+                if (/gesamt|total|brutto|общ/.test(kn)) continue;
+                if (cre.test(kn) && (/объем|объём|volumen|volume|inhalt|kapaz/.test(kn) || /камера|raum|compart|отделени/.test(kn))) return { val: v, rule: null };
             }
-        }
-
-        // 2. Если на оф. сайте конфорки даны одной общей строкой (Описание конфорок / Kochzonen):
-        // если у нас стоит «Нет» — не дублируем общий список в пустые строки!
-        if (!oursVal || isNo(oursVal) || oursVal === '—') return null;
-
-        const combined = specsMap['Описание конфорок'] || specsMap['Kochzonen'] || '';
-        if (!combined) return null;
-
-        const segments = splitBurnerSegments(combined);
-        if (!segments.length) return combined;
-
-        const isDiameterRow = /\(\s*(?:см|мм|cm|mm)\s*\)|диаметр/i.test(nameOurs);
-        const ourNums = parseAllNumbers(oursVal);
-
-        if (ourNums.length) {
-            const hit = segments.find(seg => {
-                if (isDiameterRow) {
-                    const dm = seg.match(/Ø\s*(\d+(?:[.,]\d+)?)/i);
-                    if (!dm) return false;
-                    let d = Number(dm[1].replace(',', '.'));
-                    if (d >= 100) d = d / 10;
-                    return ourNums.some(on => {
-                        const oNorm = on >= 100 ? on / 10 : on;
-                        return Math.abs(d - oNorm) < 1.0;
-                    });
-                } else {
-                    const segWithoutDiam = seg.replace(/Ø\s*\d+(?:[.,]\d+)?\s*(?:см|мм|cm|mm)?/gi, '');
-                    const segNums = parseAllNumbers(segWithoutDiam).map(n => n >= 100 ? n / 1000 : n);
-                    return ourNums.some(on => {
-                        const oNorm = on >= 100 ? on / 1000 : on;
-                        return segNums.some(sn => Math.abs(sn - oNorm) < 0.15);
-                    });
-                }
-            });
-            if (hit) return hit;
-        }
-
-        return null;
-    }
-
-    // ===== Словарь программ и специальных функций (исправление п. 5 и 7) =====
-    const PROGRAM_SYNONYMS = [
-        ['авто', ['авто', 'auto', 'автоматическая', 'автоматический']],
-        ['бережная', ['бережная', 'деликатная', 'glas', 'fein', 'delicate']],
-        ['быстрая', ['быстрая', 'экспресс', 'kurz', 'rapid', 'quick', '30 мин']],
-        ['интенсивная', ['интенсивная', 'intensiv', 'intensive']],
-        ['нормальная', ['нормальная', 'стандартная', 'универсальная', 'normal', 'universal']],
-        ['1 час', ['1 час', 'один час', '60 мин', '1 h', '1 stunde', '1 час']],
-        ['предварительная мойка', ['предварительная мойка', 'замачивание', 'ополаскивание', 'vorspuelen', 'vorspülen', 'pre-wash', 'rinse']],
-        ['экономичная', ['экономичная', 'эко', 'eco', 'spar']],
-        ['стекло', ['стекло', 'хрусталь', 'glas', 'glass']],
-        ['мясо', ['мясо', 'fleisch', 'meat', 'говядина', 'свинина']],
-        ['птица', ['птица', 'гефлюгель', 'gefluegel', 'geflügel', 'курица', 'poultry']],
-        ['рыба', ['рыба', 'фиш', 'fisch', 'fish']],
-        ['картошка', ['картошка', 'картофель', 'kartoffeln', 'potatoes']],
-        ['пицца', ['пицца', 'pizza']],
-        ['овощи', ['овощи', 'свежие овощи', 'замороженные овощи', 'gemuese', 'gemüse', 'vegetables']],
-        ['каша', ['каша', 'крупа', 'brei', 'gruetze', 'grütze', 'porridge']],
-        ['попкорн', ['попкорн', 'popcorn']],
-        ['жидкости', ['жидкости', 'напитки', 'вода', 'fluessigkeiten', 'flüssigkeiten', 'getraenke', 'getränke', 'beverages', 'liquids']],
-        ['размораживание', ['размораживание', 'разморозка', 'auftauen', 'defrost']]
-    ];
-
-    function findProgramGroup(labelNorm) {
-        for (const [canon, variants] of PROGRAM_SYNONYMS) {
-            if (variants.some(v => labelNorm === normKey(v))) return { canon, variants };
-        }
-        return null;
-    }
-
-    function collectOfficialProgramTexts(specsMap) {
-        const listKeys = ['перечень программ', 'специальные функции', 'программы', 'автопрограммы', 'автоматические программы', 'sonderfunktionen', 'automatikprogramme', 'programme', 'programs'];
-        const found = [];
-        for (const [k, v] of Object.entries(specsMap)) {
-            const kn = normKey(k);
-            if (listKeys.some(lk => kn.includes(lk)) && !kn.includes('количество') && !kn.includes('anzahl')) {
-                found.push(v);
-            }
-        }
-        return found.join('; ');
-    }
-
-    const SMART_RULES = [
-        {
-            id: 'height',
-            matchOurs: k => k === 'высота' || (k.includes('высота') && !k.includes('упаковк')),
-            extract: s => { const v = extractDimension(s, 'height'); return v != null ? `${v} см` : null; },
-            compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 1.0
-        },
-        {
-            id: 'width',
-            matchOurs: k => k === 'ширина' || (k.includes('ширина') && !k.includes('упаковк')),
-            extract: s => { const v = extractDimension(s, 'width'); return v != null ? `${v} см` : null; },
-            compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 1.0
-        },
-        {
-            id: 'depth',
-            matchOurs: k => k === 'глубина' || (k.includes('глубина') && !k.includes('упаковк')),
-            extract: s => { const v = extractDimension(s, 'depth'); return v != null ? `${v} см` : null; },
-            compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 1.5
-        },
-        {
-            id: 'pack_height',
-            matchOurs: k => k.includes('высота упаковки'),
-            extract: s => { const v = extractPackageDimension(s, 'height'); return v != null ? `${v} см` : null; },
-            compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 2.0
-        },
-        {
-            id: 'pack_width',
-            matchOurs: k => k.includes('ширина упаковки'),
-            extract: s => { const v = extractPackageDimension(s, 'width'); return v != null ? `${v} см` : null; },
-            compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 2.0
-        },
-        {
-            id: 'pack_depth',
-            matchOurs: k => k.includes('глубина упаковки'),
-            extract: s => { const v = extractPackageDimension(s, 'depth'); return v != null ? `${v} см` : null; },
-            compare: (a, b) => Math.abs(parseFlexibleNumber(a) - parseFlexibleNumber(b)) < 2.0
-        },
-        {
-            id: 'niche',
-            matchOurs: k => k.includes('ниши для встраивания') || k.includes('размеры ниши') || k.includes('размеры для встраивания'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('ниши') || kn.includes('встраиван') || kn.includes('nischenma') || kn.includes('einbauma')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseAllNumbers(a).map(n => n >= 150 ? n / 10 : n);
-                const nb = parseAllNumbers(b).map(n => n >= 150 ? n / 10 : n);
-                if (na.length >= 2 && nb.length >= 2) return na.slice(0, 2).every((v, i) => Math.abs(v - nb[i]) < 2.0);
-                return null;
-            }
-        },
-        {
-            // п. 8, 9: Объем морозильной камеры ищет СТРОГО морозильное отделение (не общий объем!)
-            id: 'freezer_volume',
-            matchOurs: k => (k.includes('объем') || k.includes('объём')) && k.includes('морозил'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('морозил') || kn.includes('gefrier') || kn.includes('freezer')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
-                if (na != null && nb != null) return Math.abs(na - nb) < 5;
-                return null;
-            }
-        },
-        {
-            // п. 8: Объем холодильной камеры ищет СТРОГО холодильное отделение
-            id: 'fridge_volume',
-            matchOurs: k => (k.includes('объем') || k.includes('объём')) && k.includes('холодильн'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('холодильн') || kn.includes('kuehl') || kn.includes('fridge')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
-                if (na != null && nb != null) return Math.abs(na - nb) < 5;
-                return null;
-            }
-        },
-        {
-            // п. 8, 9: Вместимость бутылок — только по бутылкам, не по литрам
-            id: 'bottle_capacity',
-            matchOurs: k => k.includes('бутыл'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('бутыл') || kn.includes('flaschen') || kn.includes('bottle')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
-                if (na != null && nb != null) return Math.abs(na - nb) < 1;
-                return null;
-            }
-        },
-        {
-            // п. 8: Вместимость банок — только по банкам, не по литрам
-            id: 'can_capacity',
-            matchOurs: k => k.includes('банк'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('банк') || kn.includes('dosen')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
-                if (na != null && nb != null) return Math.abs(na - nb) < 1;
-                return null;
-            }
-        },
-        {
-            id: 'dishwasher_capacity',
-            matchOurs: k => k.includes('вместимость') && (k.includes('комплект') || k.includes('посуд')),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('вместимость') || kn.includes('комплект') || kn.includes('massgedecke')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
-                if (na != null && nb != null) return Math.abs(na - nb) < 1;
-                return null;
-            }
-        },
-        {
-            id: 'total_volume',
-            matchOurs: k => (k.includes('объем') || k.includes('объём')) && !k.includes('морозил') && !k.includes('холодильн'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('морозил') || kn.includes('холодильн') || kn.includes('gefrier') || kn.includes('kuehl')) continue;
-                    if (kn.includes('объем') || kn.includes('объём') || kn.includes('volumen') || kn.includes('inhalt')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
-                if (na && nb) return Math.abs(na - nb) < 15;
-                return null;
-            }
-        },
-        {
-            // п. 2: Дизайн ДОМИНО не должен цеплять общую коллекцию «Дизайн»
-            id: 'domino_design',
-            matchOurs: k => k.includes('домино'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const full = normKey(k + ' ' + v);
-                    if (full.includes('домино') || full.includes('domino')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => (isYes(a) && Boolean(b) && !isNo(b)) || (isNo(a) && isNo(b)) || null
-        },
-        {
-            // п. 6: Тип кофе для кофемашин
-            id: 'coffee_type',
-            matchOurs: k => k === 'тип кофе' || k.includes('используемый кофе'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('тип кофе') || kn.includes('используемый кофе') || kn.includes('kaffeeart')) return v;
-                }
-                for (const v of Object.values(s)) {
-                    const vn = normKey(v);
-                    if (vn.includes('machkaffee') || vn.includes('mahlkaffee') || vn.includes('kapseln') || vn.includes('kaffeepads')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const items = splitSubItems(a);
-                if (!items.length) return null;
-                const mapWord = w => {
-                    const l = normKey(w);
-                    if (l.includes('молот')) return /молот|machkaffee|mahlkaffee|pulver/.test(normKey(b));
-                    if (l.includes('капсул')) return /капсул|kapsel|nespresso|dolce gusto/.test(normKey(b));
-                    if (l.includes('чалд')) return /чалд|pad/.test(normKey(b));
-                    if (l.includes('зерн')) return /зерн|bohn/.test(normKey(b));
-                    return itemMatchesText(w, b);
-                };
-                return items.every(mapWord);
-            }
-        },
-        {
-            // п. 5, 7: Отдельные строки программ в сравнении (Авто, Бережная, Рыба, Картошка и т.д.)
-            id: 'program_item',
-            matchOurs: k => Boolean(findProgramGroup(k)),
-            extract: (s, nameOurs) => {
-                const group = findProgramGroup(normKey(nameOurs));
-                if (!group) return null;
-                const progText = collectOfficialProgramTexts(s);
-                if (!progText) return null;
-                const pNorm = normKey(progText);
-                const present = group.variants.some(v => pNorm.includes(normKey(v)));
-                return present ? `да (в перечне: ${progText})` : `нет в перечне (${progText})`;
-            },
-            compare: (a, b) => {
-                const offHas = /^да\b/i.test(String(b || '').trim());
-                if (isYes(a)) return offHas;
-                if (isNo(a)) return !offHas;
-                return null;
-            }
-        },
-        {
-            id: 'programs_count',
-            matchOurs: k => k === 'количество программ' || k === 'количество программ мойки' || k === 'количество автоматических программ',
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if ((kn === 'количество программ' || kn === 'количество программ мойки' || kn === 'anzahl der programme' || kn === 'anzahl der automatikprogramme')) return v;
-                }
-                const progText = collectOfficialProgramTexts(s);
-                if (progText) {
-                    const items = splitSubItems(progText);
-                    if (items.length >= 2) return `${items.length} (по перечню: ${progText})`;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
-                if (na != null && nb != null) return Math.abs(na - nb) < 0.1;
-                return null;
-            }
-        },
-        {
-            id: 'power_connection',
-            matchOurs: k => k.includes('мощность подключения') || k.includes('потребляемая мощность') || k.includes('энергопотребление') || k.includes('gesamtanschluss'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('потребляемая мощность') || kn.includes('мощность подключения') || kn.includes('gesamtanschluss') || kn.includes('anschlusswert') || kn.includes('leistungsaufnahme') || kn.includes('energieverbrauch') || kn.includes('энергопотребление')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
-                if (!na || !nb) return null;
-                if (na < 50 && nb >= 100) return Math.abs(na * 1000 - nb) < 80;
-                if (nb < 50 && na >= 100) return Math.abs(na - nb * 1000) < 80;
-                return Math.abs(na - nb) < 0.6;
-            }
-        },
-        {
-            id: 'frequency',
-            matchOurs: k => k.includes('частота'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    if (normKey(k).includes('frequenz') || normKey(k).includes('частота')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseAllNumbers(a), nb = parseAllNumbers(b);
-                if (na.length && nb.length) return nb.some(y => na.some(x => Math.abs(x - y) < 6));
-                return null;
-            }
-        },
-        {
-            id: 'accessories',
-            matchOurs: k => !k.includes('диаметр') && (k.includes('решетка') || k.includes('блюдо') || k.includes('тарелка')),
-            extract: (s, nameOurs) => {
-                const no = normKey(nameOurs);
-                if (no.includes('диаметр')) return null;
-                const wantDish = no.includes('блюдо') || no.includes('тарелка');
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (wantDish && (kn.includes('drehteller') || kn.includes('блюдо') || kn.includes('тарелк'))) return v;
-                    if (!wantDish && (kn.includes('kombirost') || kn === 'rost' || kn.includes('решетк'))) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => (isYes(a) && Boolean(b) && !isNo(b)) || (isNo(a) && isNo(b)) || null
-        },
-        {
-            // п. 3: Конфорки без повторения на чужие и отсутствующие строки
-            id: 'burners_power_range',
-            matchOurs: k => zoneDirectionTokens(k).length > 0 && !k.includes('открыван'),
-            extract: (s, nameOurs, oursVal) => extractBurnerInfo(s, nameOurs, oursVal),
-            compare: (a, b) => {
-                const numsA = parseAllNumbers(a), numsB = parseAllNumbers(b);
-                if (numsA.length && numsB.length) return numsA.some(x => numsB.some(y => Math.abs(x - y) < 0.15));
-                return null;
-            }
-        },
-        {
-            id: 'door_glasses',
-            matchOurs: k => k.includes('стекол') || k.includes('остекление'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k), vn = normKey(v);
-                    if (kn.includes('стекол') || kn.includes('остекление') || kn.includes('verglasung')) return v;
-                    if (vn.includes('dreifach') || vn.includes('трехслойн') || vn.includes('3 стекла')) return '3 (трехслойное)';
-                }
-                return null;
-            },
-            compare: (a, b) => canonicalTerm(a) === canonicalTerm(b)
-        },
-        {
-            id: 'rails_telescopic',
-            matchOurs: k => k.includes('телескопические направляющие'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const full = normKey(k + ' ' + v);
-                    if (full.includes('телескоп') || full.includes('teleskop')) return isNo(v) ? 'нет' : v;
-                }
-                return null;
-            },
-            compare: (a, b) => (isYes(a) && isYes(b)) || (isYes(a) && Boolean(b) && !isNo(b))
-        },
-        {
-            id: 'voltage_range',
-            matchOurs: k => k.includes('напряжение'),
-            extract: s => {
-                for (const [k, v] of Object.entries(s)) {
-                    const kn = normKey(k);
-                    if (kn.includes('напряжение') || kn.includes('netzspannung') || kn.includes('spannung')) return v;
-                }
-                return null;
-            },
-            compare: (a, b) => {
-                const na = parseFlexibleNumber(a), numsB = parseAllNumbers(b);
-                if (na && numsB.length >= 2) return na >= Math.min(...numsB) && na <= Math.max(...numsB);
-                if (na && numsB.length === 1) return Math.abs(na - numsB[0]) < 15;
-                return null;
-            }
-        }
-    ];
-
-    const GENERIC_SINGLE_KEYS = new Set(['тип', 'дизайн', 'цвет', 'материал', 'объем', 'объём', 'мощность', 'вес', 'размер', 'класс', 'система', 'количество', 'функция', 'режим', 'управление']);
-
-    function extractOfficialValue(nameOurs, specsMap, oursVal) {
-        if (!specsMap || !Object.keys(specsMap).length) return null;
-        const normOurs = normKey(nameOurs);
-
-        const rule = SMART_RULES.find(r => r.matchOurs(normOurs));
-        if (rule) {
-            const v = rule.extract(specsMap, nameOurs, oursVal);
-            if (v) return { val: v, rule };
             return null;
         }
-
-        // 1. Точное совпадение нормализованного названия
-        for (const [k, v] of Object.entries(specsMap)) {
-            if (normKey(k) === normOurs) return { val: v, rule: null };
+    }
+    const rule = SMART_RULES.find(r => r.matchOurs(no));
+    if (rule) { const v = rule.extract(sp, nameOurs); if (v) return { val: v, rule }; }
+    for (const [k, v] of Object.entries(sp)) if (normKey(k) === no) return { val: v, rule: null };
+    const al = OUR_ALIAS[no] || [];
+    for (const [k, v] of Object.entries(sp)) if (al.includes(normKey(k))) return { val: v, rule: null };
+    const so = qualifierSig(no);
+    for (const [k, v] of Object.entries(sp)) { const kn = normKey(k); if (kn.length >= 4 && (kn.includes(no) || no.includes(kn)) && sigEqual(so, qualifierSig(kn))) return { val: v, rule: null }; }
+    const hits = [];
+    for (const [k, v] of Object.entries(sp)) {
+        const kn = normKey(k);
+        for (const [frag, alias] of DE_KEY_MAP) if (kn.includes(frag)) { if (no === alias || no.includes(alias) || (alias.includes(no) && no.length >= 6)) hits.push(v); break; }
+    }
+    if (hits.length) { const simple = hits.find(v => isYes(v) || isNo(v)); return { val: simple || hits.slice().sort((a, b) => String(a).length - String(b).length)[0], rule: null }; }
+    return null;
+}
+function smartCompareValues(oursVal, offVal, rule) {
+    if (!oursVal || !offVal || offVal === '—' || oursVal === '—') return { status: 'only_one', subItems: null };
+    const subs = splitSubItems(oursVal);
+    if (subs.length > 1) {
+        const marks = subs.map(t => ({ text: t, ok: itemMatchesText(t, offVal) }));
+        const p = marks.filter(m => m.ok).length;
+        return { status: p === marks.length ? 'ok' : (p > 0 ? 'partial' : 'diff'), subItems: marks };
+    }
+    if (rule && rule.compare) { const r = rule.compare(oursVal, offVal); if (r !== null) return { status: r ? 'ok' : 'diff', subItems: null }; }
+    const ca = canonicalTerm(oursVal), cb = canonicalTerm(offVal), cbT = canonicalTerm(translateDe(offVal) || offVal);
+    if (ca === cb || cb.includes(ca) || ca.includes(cb) || ca === cbT || cbT.includes(ca) || ca.includes(cbT)) return { status: 'ok', subItems: null };
+    const fa = parseFlexibleNumber(oursVal), fb = parseFlexibleNumber(offVal);
+    if (fa != null && fb != null && Math.abs(fa - fb) < 0.051) return { status: 'ok', subItems: null };
+    if (isYes(oursVal) && isYes(offVal)) return { status: 'ok', subItems: null };
+    if (isNo(oursVal) && isNo(offVal)) return { status: 'ok', subItems: null };
+    if ((isYes(oursVal) && isNo(offVal)) || (isNo(oursVal) && isYes(offVal))) return { status: 'diff', subItems: null };
+    return { status: 'diff', subItems: null };
+}
+function combineStatus(a, b) { if (a === 'ok' && b === 'ok') return 'ok'; if (a === 'ok' || b === 'ok' || a === 'partial' || b === 'partial') return 'partial'; return 'diff'; }
+function isDesignRow(n, v) { const kn = normKey(n); return kn.startsWith('дизайн') || /домино|domino/i.test(n) || canonicalTerm(v) === 'домино'; }
+function compareAll(oursSpecs, ruSpecs, deSpecs, ctx) {
+    ctx = ctx || {};
+    const programNames = ctx.programNames || new Set();
+    const rows = [];
+    const bn = Object.keys(oursSpecs).filter(isBurnerRow);
+    const aRu = assignBurners(oursSpecs, bn, parseBurners(ruSpecs));
+    const aDe = assignBurners(oursSpecs, bn, parseBurners(deSpecs));
+    const ourW = extractDimension(oursSpecs, 'width');
+    for (const [name, valOurs] of Object.entries(oursSpecs)) {
+        /* спец. режимы / программы: ищем в тексте описания оф. */
+        if (programNames.has(name) || (isProgramAlias(name) && (isYes(valOurs) || isNo(valOurs)))) {
+            const ruP = programPresence(name, ctx.ruSrc);
+            const deP = programPresence(name, ctx.deSrc);
+            const ourYes = isYes(valOurs), ourNo = isNo(valOurs);
+            const stFor = p => p == null ? 'only_one' : (ourYes ? (p ? 'ok' : 'diff') : ourNo ? (p ? 'diff' : 'ok') : (p ? 'partial' : 'only_one'));
+            const sr = stFor(ruP), sd = stFor(deP);
+            let st = 'only_one';
+            if (ruP != null && deP != null) st = combineStatus(sr, sd);
+            else if (ruP != null) st = sr;
+            else if (deP != null) st = sd;
+            const disp = p => p == null ? '—' : (p ? 'есть (в описании)' : 'нет в описании');
+            rows.push({ name, ours: valOurs || '—', ru: disp(ruP), de: disp(deP), status: st, subItemsRu: null, subItemsDe: null, note: 'по списку программ / спец. функций в описании оф.' });
+            continue;
         }
-
-        // 2. Частичное совпадение только для специфичных многословных ключей (не общих слов вроде «тип» или «дизайн»)
-        if (!GENERIC_SINGLE_KEYS.has(normOurs)) {
-            for (const [k, v] of Object.entries(specsMap)) {
-                const kn = normKey(k);
-                if (GENERIC_SINGLE_KEYS.has(kn)) continue;
-                if (kn.length >= 5 && (kn.includes(normOurs) || normOurs.includes(kn))) return { val: v, rule: null };
+        if (isDesignRow(name, valOurs)) {
+            const dom = /домино|domino/i.test(name) || canonicalTerm(valOurs) === 'домино';
+            if (dom) {
+                const w = ourW != null ? ourW : (extractDimension(ruSpecs, 'width') || extractDimension(deSpecs, 'width'));
+                const okW = w != null && Math.abs(w - 30) <= 3;
+                rows.push({ name, ours: valOurs || '—', ru: w != null ? `домино (ширина ${w} см)` : 'домино', de: '—', status: okW ? 'ok' : 'only_one', subItemsRu: null, subItemsDe: null, note: okW ? '' : 'ширина не ~30 см, проверьте фото' });
+            } else rows.push({ name, ours: valOurs || '—', ru: '—', de: '—', status: 'only_one', subItemsRu: null, subItemsDe: null, note: 'дизайн не сопоставляется со стилем' });
+            continue;
+        }
+        if (isHeatingRow(name, valOurs)) {
+            const ourCls = heatingClass(valOurs);
+            const ru = heatingFromSpecs(ruSpecs, false), de = heatingFromSpecs(deSpecs, true);
+            const found = [ru, de].filter(x => x && x.cls);
+            let st = 'only_one', note = '';
+            if (ourCls && found.length) {
+                st = found.some(x => x.cls === ourCls) ? 'ok' : 'diff';
+                if (st === 'ok' && ourCls === 'elec' && /инфракрасн/i.test(valOurs)) note = 'инфракрасная = электрическая (hi-light)';
             }
+            rows.push({ name, ours: valOurs || '—', ru: ru ? ru.val : '—', de: de ? de.val : '—', status: st, subItemsRu: null, subItemsDe: null, note });
+            continue;
         }
-
-        // 3. Немецкий словарь ключей (строго без ложного захвата подстрок для общих слов)
-        const aliasHits = [];
-        for (const [k, v] of Object.entries(specsMap)) {
-            const kn = normKey(k);
-            for (const [frag, alias] of DE_KEY_MAP) {
-                if (kn.includes(frag)) {
-                    if (normOurs === alias) {
-                        aliasHits.push(v);
-                    } else if (!GENERIC_SINGLE_KEYS.has(alias) && (normOurs.includes(alias) || (alias.includes(normOurs) && normOurs.length >= 6))) {
-                        aliasHits.push(v);
-                    }
-                    break;
-                }
-            }
+        if (isBurnerRow(name)) {
+            const r = aRu[name] || { val: null, status: 'only_one', note: '' }, d = aDe[name] || { val: null, status: 'only_one', note: '' };
+            let st = 'only_one';
+            if (r.val && d.val) st = combineStatus(r.status, d.status);
+            else if (r.val) st = r.status;
+            else if (d.val) st = d.status;
+            rows.push({ name, ours: valOurs || '—', ru: r.val || '—', de: d.val || '—', status: st, subItemsRu: null, subItemsDe: null, note: [r.note, d.note].filter(Boolean).join('; ') });
+            continue;
         }
-        if (aliasHits.length) {
-            const simple = aliasHits.find(v => isYes(v) || isNo(v));
-            const val = simple || aliasHits.slice().sort((a, b) => String(a).length - String(b).length)[0];
-            return { val, rule: null };
+        const re = extractOfficialValue(name, ruSpecs), de = extractOfficialValue(name, deSpecs);
+        const vr = re ? re.val : null, vd = de ? de.val : null;
+        const rule = (re && re.rule) || (de && de.rule);
+        const cr = smartCompareValues(valOurs, vr, rule), cd = smartCompareValues(valOurs, vd, rule);
+        let st = 'only_one';
+        if (vr && vd) st = combineStatus(cr.status, cd.status);
+        else if (vr) st = cr.status;
+        else if (vd) st = cd.status;
+        rows.push({ name, ours: valOurs || '—', ru: vr || '—', de: vd || '—', status: st, subItemsRu: cr.subItems, subItemsDe: cd.subItems, note: '' });
+    }
+    return rows;
+}
+
+/* ==================== ПАРСИНГ ==================== */
+function textOf(el) {
+    if (!el) return '';
+    const c = el.cloneNode(true);
+    c.querySelectorAll('script,style,svg,.glossary-tooltip,.ks-status,.ks-showbtn,.ks-off-orig,.ks-inline').forEach(n => n.remove());
+    return c.textContent.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function escapeHtml(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function copyText(s) { try { GM_setClipboard(s, 'text'); } catch (e) { navigator.clipboard && navigator.clipboard.writeText(s); } }
+const APPEND_DUP_RE = /kochzonen|конфорк|ausstattung|особенности|программ|funktionen|zubehoer|комплект|sonderfunktionen/i;
+function extractKeyValueMap(doc, groups) {
+    const map = {};
+    const skip = new Set(['характеристика', 'итог', 'параметр', 'свойство', 'наименование', 'у нас', 'kaiser-store', 'kaiser.ru', 'kaiser-olan.de']);
+    const own = el => !!(el.closest && el.closest('#ks-root, #ks-panel, .ks-pop'));
+    const put = (k, v, g) => { if (!k || !v || skip.has(normKey(k))) return; if (map[k] == null) map[k] = v; else if (APPEND_DUP_RE.test(k) && v !== map[k] && !map[k].includes(v)) map[k] += '; ' + v; if (groups && g && groups[k] == null) groups[k] = g; };
+    doc.querySelectorAll('tr').forEach(tr => { if (own(tr)) return; const c = Array.from(tr.querySelectorAll('th,td')); if (c.length >= 2) put(textOf(c[0]), textOf(c[c.length - 1]), ''); });
+    doc.querySelectorAll('.characteristics__row, .char-row, .tech-spec-row, [class*="param-row"]').forEach(row => {
+        if (own(row)) return;
+        const k = row.querySelector('.characteristics__name, .name, .param, [class*="name"]');
+        const v = row.querySelector('.characteristics__property, .value, [class*="value"]');
+        if (k && v) {
+            const lis = v.querySelectorAll('li');
+            const blk = row.closest('.characteristics__block');
+            const g = blk ? textOf(blk.querySelector('.characteristics__title-text, .characteristics__title')) : '';
+            put(textOf(k), lis.length ? Array.from(lis).map(li => textOf(li)).join('; ') : textOf(v), g);
         }
-
-        return null;
-    }
-
-    function smartCompareValues(oursVal, offVal, rule) {
-        if (!oursVal || !offVal || offVal === '—' || oursVal === '—') return { status: 'only_one', subItems: null };
-
-        if (rule && rule.id === 'program_item' && rule.compare) {
-            const res = rule.compare(oursVal, offVal);
-            if (res !== null) return { status: res ? 'ok' : 'diff', subItems: null };
-        }
-
-        const subItemsOurs = splitSubItems(oursVal);
-        if (subItemsOurs.length > 1 && !(rule && (rule.id === 'burners_power_range' || rule.id === 'coffee_type'))) {
-            const marks = subItemsOurs.map(item => ({ text: item, ok: itemMatchesText(item, offVal) }));
-            const passed = marks.filter(m => m.ok).length;
-            const status = passed === marks.length ? 'ok' : (passed > 0 ? 'partial' : 'diff');
-            return { status, subItems: marks };
-        }
-
-        if (rule && rule.compare) {
-            const res = rule.compare(oursVal, offVal);
-            if (res !== null) return { status: res ? 'ok' : 'diff', subItems: null };
-        }
-
-        const ca = canonicalTerm(oursVal), cb = canonicalTerm(offVal);
-        if (ca === cb || cb.includes(ca) || ca.includes(cb)) return { status: 'ok', subItems: null };
-
-        const fa = parseFlexibleNumber(oursVal), fb = parseFlexibleNumber(offVal);
-        if (fa != null && fb != null && Math.abs(fa - fb) < 0.051) return { status: 'ok', subItems: null };
-
-        if (isYes(oursVal) && isYes(offVal)) return { status: 'ok', subItems: null };
-        if (isNo(oursVal) && isNo(offVal)) return { status: 'ok', subItems: null };
-        if ((isYes(oursVal) && isNo(offVal)) || (isNo(oursVal) && isYes(offVal))) return { status: 'diff', subItems: null };
-
-        return { status: 'diff', subItems: null };
-    }
-
-    function compareAll(oursSpecs, ruSpecs, deSpecs) {
-        const rows = [];
-        for (const [name, valOurs] of Object.entries(oursSpecs)) {
-            const ruExt = extractOfficialValue(name, ruSpecs, valOurs);
-            const deExt = extractOfficialValue(name, deSpecs, valOurs);
-            const valRu = ruExt ? ruExt.val : null;
-            const valDe = deExt ? deExt.val : null;
-            const rule = (ruExt && ruExt.rule) || (deExt && deExt.rule);
-            const cmpRu = smartCompareValues(valOurs, valRu, rule);
-            const cmpDe = smartCompareValues(valOurs, valDe, rule);
-
-            let status = 'only_one';
-            if (valRu && valDe) {
-                status = (cmpRu.status === 'ok' && cmpDe.status === 'ok') ? 'ok' :
-                         ((cmpRu.status === 'ok' || cmpDe.status === 'ok' || cmpRu.status === 'partial' || cmpDe.status === 'partial') ? 'partial' : 'diff');
-            } else if (valRu) status = cmpRu.status;
-            else if (valDe) status = cmpDe.status;
-
-            rows.push({ name, ours: valOurs || '—', ru: valRu || '—', de: valDe || '—', status, subItemsRu: cmpRu.subItems, subItemsDe: cmpDe.subItems });
-        }
-        return rows;
-    }
-
-    function textOf(el) {
-        if (!el) return '';
-        const c = el.cloneNode(true);
-        c.querySelectorAll('script, style, svg, .glossary-tooltip, .ks-status, .ks-showbtn, .ks-de-tr').forEach(n => n.remove());
-        return c.textContent.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
-    }
-
-    function escapeHtml(s) {
-        return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    }
-
-    function copyText(s) {
-        try { GM_setClipboard(s, 'text'); } catch (e) { navigator.clipboard && navigator.clipboard.writeText(s); }
-    }
-
-    // ===== Полное извлечение артикула с индексами (EM Sil Eco, U 88 XL EM, FI AD и др.) =====
-    const STOP_MODEL_WORDS = /^(kaiser|духов\w*|шкаф\w*|панел\w*|плит\w*|вытяж\w*|холод\w*|посуд\w*|стир\w*|суш\w*|кофем\w*|микров\w*|винн\w*|open|foto|side|by|retro|modern|avantgarde|empire|classico|simplicity|la|perle|noire|belle|epoque)$/i;
-
-    function extractModel(text) {
-        let s = String(text || '').replace(/https?:\/\/[^\s]+/gi, ' ').replace(/\.html?/gi, ' ');
-        try { s = decodeURIComponent(s); } catch (e) {}
-
-        // Посудомойки вида S 60 U 88 XL EM / S 45 I 60 XL
-        const sMatch = s.match(/\b(S\s*\d{2}\s*[A-ZА-Я]{1,2}\s*\d{2,4}(?:\s+[A-Za-zА-Яа-я0-9]{1,8}){0,3})\b/i);
-        if (sMatch) {
-            const parts = sMatch[1].trim().split(/\s+/).filter(w => !STOP_MODEL_WORDS.test(w));
-            return latinize(parts.join(' ')).toUpperCase().trim();
-        }
-
-        // Остальные приборы: A 6315 EM Sil Eco, KCT 4795 FI AD, KA 2005 EM, KS 80420 RS, EM 2510
-        const m = s.match(/\b([A-ZА-Я]{1,4})\s*[-_]?\s*(\d{2,5}[A-ZА-Я0-9]*)((?:\s+[A-Za-zА-Яа-я0-9]{1,8}){0,4})/i);
-        if (m) {
-            const head = `${latinize(m[1]).toUpperCase()} ${latinize(m[2]).toUpperCase()}`;
-            const tailWords = (m[3] || '').trim().split(/\s+/)
-                .filter(w => w && !STOP_MODEL_WORDS.test(w))
-                .map(w => latinize(w).toUpperCase());
-            return [head, ...tailWords].join(' ').trim();
-        }
-        return '';
-    }
-
-    function modelKey(m) {
-        try { m = decodeURIComponent(m); } catch (e) {}
-        return String(latinize(m) || '').toUpperCase().replace(/[^A-Z0-9]+/g, '');
-    }
-
-    function modelTokens(m) {
-        try { m = decodeURIComponent(m); } catch (e) {}
-        return String(latinize(m) || '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
-    }
-
-    // Оценка релевантности найденного товара (исправление п. 4 и 7: выбор правильной модификации/цвета)
-    function scoreCandidate(candidateText, targetModel, oursSpecs) {
-        const candKey = modelKey(candidateText);
-        const targKey = modelKey(targetModel);
-        const targTokens = modelTokens(targetModel);
-        const digits = (targetModel.match(/\d{2,5}/) || [''])[0];
-        if (digits && !candKey.includes(digits)) return -100;
-
-        let score = 0;
-        if (targKey && candKey.includes(targKey)) score += 100;
-
-        // Проверяем индексы модификации/цвета (EM, SIL, ELF, BE, XL, AD, RS, W, B, S, IX и т.д.)
-        const variantTokens = targTokens.filter(t => !/^\d+$/.test(t) && t.length >= 1);
-        variantTokens.forEach(tok => {
-            if (candKey.includes(tok)) score += 18;
-        });
-
-        // Штрафуем за чужие цветовые индексы
-        const exclusiveVariants = [
-            { tok: 'SIL', conflict: /\bELF\b|слонов|elfenbein|ivory|\bBE\b|бежев/i },
-            { tok: 'ELF', conflict: /\bSIL\b|антрац|anthrazit|черн|schwarz|black/i },
-            { tok: 'EM',  conflict: /\bW\b|\bB\b|бел|weiss/i },
-        ];
-        exclusiveVariants.forEach(rule => {
-            if (variantTokens.includes(rule.tok) && rule.conflict.test(candidateText)) score -= 35;
-        });
-
-        // Сверяем с цветом из наших характеристик (если переданы)
-        if (oursSpecs) {
-            const ourColor = canonicalTerm(oursSpecs['Цвет'] || oursSpecs['Цвет прибора'] || '');
-            if (ourColor && ourColor !== 'нет') {
-                const candTerm = canonicalTerm(candidateText);
-                if (candTerm.includes(ourColor)) score += 25;
-                else if (
-                    (ourColor === 'антрацит' && /слоновая кость|elfenbein|белый|weiss/.test(candTerm)) ||
-                    (ourColor === 'черный' && /слоновая кость|elfenbein|белый|weiss/.test(candTerm)) ||
-                    (ourColor === 'слоновая кость' && /антрацит|черный|schwarz/.test(candTerm))
-                ) {
-                    score -= 40;
-                }
-            }
-        }
-
-        return score;
-    }
-
-    function gmFetch(url, ms = 8500) {
-        return new Promise((resolve, reject) => {
-            try {
-                GM_xmlhttpRequest({
-                    method: 'GET', url: url, timeout: ms,
-                    headers: { 'User-Agent': navigator.userAgent, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ru,en;q=0.9,de;q=0.8' },
-                    onload: r => resolve(r),
-                    onerror: e => reject(e || new Error('Network error')),
-                    ontimeout: () => reject(new Error('Timeout'))
-                });
-            } catch (e) { reject(e); }
-        });
-    }
-
-    function extractKeyValueMap(doc) {
-        const map = {};
-        const skipKeys = new Set(['характеристика', 'итог', 'параметр', 'свойство', 'наименование', 'у нас', 'kaiser-store', 'kaiser.ru', 'kaiser-olan.de']);
-        const isOwn = el => !!(el.closest && el.closest('#ks-spec-root, #ks-spec-panel, .ks-pop'));
-
-        doc.querySelectorAll('tr').forEach(tr => {
-            if (isOwn(tr)) return;
-            const cells = Array.from(tr.querySelectorAll('th, td'));
-            if (cells.length >= 2) {
-                const k = textOf(cells[0]);
-                const v = textOf(cells[cells.length - 1]);
-                if (k && v && !skipKeys.has(normKey(k)) && map[k] == null) map[k] = v;
-            }
-        });
-
-        doc.querySelectorAll('.characteristics__row, .char-row, .tech-spec-row, [class*="param-row"]').forEach(row => {
-            if (isOwn(row)) return;
-            const kEl = row.querySelector('.characteristics__name, .name, .param, [class*="name"]');
-            const vEl = row.querySelector('.characteristics__property, .value, [class*="value"]');
-            if (kEl && vEl) {
-                const k = textOf(kEl);
-                let v = '';
-                const lis = vEl.querySelectorAll('li');
-                v = lis.length > 0 ? Array.from(lis).map(li => textOf(li)).join('; ') : textOf(vEl);
-                if (k && v && !skipKeys.has(normKey(k)) && map[k] == null) map[k] = v;
-            }
-        });
-
-        doc.querySelectorAll('dl').forEach(dl => {
-            if (isOwn(dl)) return;
-            const dts = dl.querySelectorAll('dt'), dds = dl.querySelectorAll('dd');
-            dts.forEach((dt, i) => {
-                if (dds[i]) {
-                    const k = textOf(dt), v = textOf(dds[i]);
-                    if (k && v && !skipKeys.has(normKey(k)) && map[k] == null) map[k] = v;
-                }
-            });
-        });
-
-        // п. 5: Извлечение списков специальных функций / перечня программ вне таблиц (например: «8 специальных функций • Каша • Рыба...»)
-        doc.querySelectorAll('#tab-attribute, #tab-description, .product-info, .tab-content, .prod-desc, section').forEach(container => {
-            if (isOwn(container)) return;
-            container.querySelectorAll('p, div, h3, h4, strong, b').forEach(el => {
-                const txt = textOf(el);
-                if (!txt || txt.length > 500) return;
-                const m = txt.match(/^(\d+\s+)?(специальн\w+\s+функци\w*|перечень\s+программ|автоматическ\w+\s+программ\w*|sonderfunktionen|automatik-?programme)\s*:?\s*(.*)$/i);
-                if (!m) return;
-                const countStr = m[1] ? m[1].trim() : '';
-                const heading = m[2].trim();
-                let body = (m[3] || '').trim();
-                if (!body && el.nextElementSibling) {
-                    const sibTxt = textOf(el.nextElementSibling);
-                    if (sibTxt && sibTxt.length < 400 && (sibTxt.includes('•') || sibTxt.includes(','))) body = sibTxt;
-                }
-                if (body && body.length >= 4) {
-                    if (map[heading] == null) map[heading] = body;
-                    if (countStr && map['Количество специальных функций'] == null) map['Количество специальных функций'] = countStr;
-                }
-            });
-        });
-
-        return map;
-    }
-
-    function isRealKaiserRuProduct(doc, targetModel) {
-        const hasTabs = !!doc.querySelector('#tab-attribute, table.attribute, .product-info, #product');
-        const h1 = textOf(doc.querySelector('h1')) || doc.title;
-        if (!h1 || /не найден|страница не найдена|404|каталог/i.test(h1)) return false;
-        const digits = (targetModel.match(/\d{2,5}/) || [''])[0];
-        if (digits && !h1.includes(digits) && !modelKey(doc.location ? doc.location.href : '').includes(digits)) return false;
-        return hasTabs;
-    }
-
-    async function searchKaiserRu(model, onProgress, oursSpecs = null) {
-        const cacheKey = 'kaiser_ru_v8_' + modelKey(model);
-        const cached = GM_getValue(cacheKey, null);
-        if (cached && (Date.now() - cached.ts < CACHE_TTL_MS)) return cached;
-
-        const clean = model.replace(/\s+/g, ' ').trim();
-        const noSpaces = modelKey(clean);
-        const digits = (clean.match(/\d{2,5}/) || [''])[0];
-        const coreMatch = clean.match(/^([A-ZА-Я]{1,4}\s*\d{2,5})/i);
-        const coreModel = coreMatch ? coreMatch[1] : clean;
-        const queries = [clean, noSpaces];
-        if (coreModel && !queries.includes(coreModel)) queries.push(coreModel);
-        if (digits && digits.length >= 3 && !queries.includes(digits)) queries.push(digits);
-
-        if (onProgress) onProgress(`Запрос к kaiser.ru (${clean})...`);
-
-        const slug = clean.toLowerCase().replace(/\s+/g, '-');
-        const directUrls = [
-            `${RU_ORIGIN}/vstraivaemaia_tehnika/${encodeURIComponent(clean.toLowerCase())}.html`,
-            `${RU_ORIGIN}/vstraivaemaia_tehnika/${clean.toLowerCase().replace(/\s+/g, '%20')}.html`,
-            `${RU_ORIGIN}/vstraivaemaia_tehnika/${slug}.html`,
-            `${RU_ORIGIN}/vstraivaemaia_tehnika/${noSpaces.toLowerCase()}.html`,
-            `${RU_ORIGIN}/otdelnostoiashchaia_tehnika/${slug}.html`,
-            `${RU_ORIGIN}/vitiazhki/${encodeURIComponent(clean.toLowerCase())}.html`,
-            `${RU_ORIGIN}/posudomoiki/${noSpaces.toLowerCase()}.html`,
-            `${RU_ORIGIN}/mikrovoln/${encodeURIComponent(clean.toLowerCase())}.html`
-        ];
-
-        for (const dUrl of directUrls) {
-            try {
-                const res = await gmFetch(dUrl, 4000);
-                if (res.status === 200) {
-                    const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
-                    if (isRealKaiserRuProduct(doc, model)) {
-                        const specs = extractKeyValueMap(doc);
-                        if (Object.keys(specs).length > 2) {
-                            const title = textOf(doc.querySelector('h1')) || clean;
-                            if (scoreCandidate(title + ' ' + JSON.stringify(specs), model, oursSpecs) >= 0) {
-                                const result = { ok: true, specs, url: dUrl, title, ts: Date.now() };
-                                GM_setValue(cacheKey, result);
-                                return result;
-                            }
-                        }
-                    }
-                }
-            } catch (e) {}
-        }
-
-        const scoredLinks = new Map();
-        for (const q of queries) {
-            const searchUrl = `${RU_ORIGIN}/search/?search=${encodeURIComponent(q)}`;
-            try {
-                const res = await gmFetch(searchUrl, 6000);
-                if (res.status === 403 || res.status === 429) return { ok: false, specs: {}, blocked: true, status: res.status, query: clean };
-                if (res.responseText && (res.responseText.includes('SmartCaptcha') || res.responseText.includes('challenge-form'))) return { ok: false, specs: {}, captcha: true, query: clean };
-                if (res.status !== 200) continue;
-
-                const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
-                for (const a of Array.from(doc.querySelectorAll('a[href]'))) {
-                    const href = a.getAttribute('href') || '';
-                    if (!href || href.startsWith('#') || href.startsWith('javascript:')) continue;
-                    let decHref = href;
-                    try { decHref = decodeURIComponent(href); } catch (e) {}
-                    const combined = (decHref + ' ' + textOf(a)).toLowerCase();
-                    if (combined.includes('/search/') || combined.includes('route=product/search') || combined.includes('/cart') || combined.includes('/checkout')) continue;
-                    const keyMatches = (noSpaces && modelKey(combined).includes(noSpaces)) || (digits && digits.length >= 3 && modelKey(combined).includes(digits));
-                    if (keyMatches) {
-                        try {
-                            const fullUrl = new URL(href, RU_ORIGIN).href;
-                            const sc = scoreCandidate(decHref + ' ' + textOf(a), model, oursSpecs);
-                            if (!scoredLinks.has(fullUrl) || sc > scoredLinks.get(fullUrl)) scoredLinks.set(fullUrl, sc);
-                        } catch (e) {}
-                    }
-                }
-                if ([...scoredLinks.values()].some(sc => sc >= 100)) break;
-            } catch (e) {}
-        }
-
-        const orderedCandidates = [...scoredLinks.entries()]
-            .sort((a, b) => b[1] - a[1])
-            .map(entry => entry[0])
-            .slice(0, 5);
-
-        let bestLoaded = null;
-        let bestLoadedScore = -999;
-
-        for (const targetUrl of orderedCandidates) {
-            try {
-                const prodRes = await gmFetch(targetUrl, 6000);
-                if (prodRes.status !== 200) continue;
-                const prodDoc = new DOMParser().parseFromString(prodRes.responseText, 'text/html');
-                if (isRealKaiserRuProduct(prodDoc, model)) {
-                    const specs = extractKeyValueMap(prodDoc);
-                    if (Object.keys(specs).length > 2) {
-                        const title = textOf(prodDoc.querySelector('h1')) || clean;
-                        const pageScore = scoreCandidate(title + ' ' + targetUrl + ' ' + Object.values(specs).join(' '), model, oursSpecs);
-                        if (pageScore > bestLoadedScore) {
-                            bestLoadedScore = pageScore;
-                            bestLoaded = { ok: true, specs, url: targetUrl, title, ts: Date.now() };
-                        }
-                        if (pageScore >= 110) break;
-                    }
-                }
-            } catch (e) {}
-        }
-
-        if (bestLoaded) {
-            GM_setValue(cacheKey, bestLoaded);
-            return bestLoaded;
-        }
-
-        return { ok: false, specs: {}, query: clean, notFound: true, searchUrl: `${RU_ORIGIN}/search/?search=${encodeURIComponent(clean)}` };
-    }
-
-    async function searchKaiserDe(model, onProgress, oursSpecs = null) {
-        const cacheKey = 'kaiser_de_v8_' + modelKey(model);
-        const cached = GM_getValue(cacheKey, null);
-        if (cached && (Date.now() - cached.ts < CACHE_TTL_MS)) return cached;
-
-        const clean = model.replace(/\s+/g, ' ').trim();
-        const slug = clean.toLowerCase().replace(/\s+/g, '-');
-        const coreMatch = clean.match(/^([A-ZА-Я]{1,4}\s*\d{2,5})/i);
-        const coreClean = coreMatch ? coreMatch[1] : clean;
-        const digits = (clean.match(/\d{2,5}/) || [''])[0];
-        const candidates = [
-            `${DE_ORIGIN}/produkt/${slug}/`,
-            `${DE_ORIGIN}/einbaubackofen/${slug}/`,
-            `${DE_ORIGIN}/kuhlschranke/${slug}/`,
-            `${DE_ORIGIN}/${slug}/`,
-            `${DE_ORIGIN}/?s=${encodeURIComponent(clean)}`
-        ];
-        if (coreClean !== clean) candidates.push(`${DE_ORIGIN}/?s=${encodeURIComponent(coreClean)}`);
-
-        if (onProgress) onProgress(`Запрос к kaiser-olan.de (${clean})...`);
-
-        for (const url of candidates) {
-            try {
-                const res = await gmFetch(url);
-                if (res.status === 404) continue;
-                const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
-
-                if (url.includes('/?s=')) {
-                    const linkScores = new Map();
-                    for (const a of Array.from(doc.querySelectorAll('a[href]'))) {
-                        const href = a.getAttribute('href') || '';
-                        let dec = href;
-                        try { dec = decodeURIComponent(href); } catch (e) {}
-                        if (dec.includes('/?s=') || dec.includes('/category/')) continue;
-                        if (digits && (modelKey(dec).includes(digits) || modelKey(a.textContent).includes(digits))) {
-                            const target = new URL(href, DE_ORIGIN).href;
-                            const sc = scoreCandidate(dec + ' ' + textOf(a), model, oursSpecs);
-                            if (!linkScores.has(target) || sc > linkScores.get(target)) linkScores.set(target, sc);
-                        }
-                    }
-                    const topLinks = [...linkScores.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 4);
-                    let bestDe = null, bestDeScore = -999;
-                    for (const target of topLinks) {
-                        const prodRes = await gmFetch(target);
-                        const prodDoc = new DOMParser().parseFromString(prodRes.responseText, 'text/html');
-                        const specs = extractKeyValueMap(prodDoc);
-                        if (Object.keys(specs).length > 2) {
-                            const title = textOf(prodDoc.querySelector('h1')) || prodDoc.title;
-                            const sc = scoreCandidate(title + ' ' + target + ' ' + Object.values(specs).join(' '), model, oursSpecs);
-                            if (sc > bestDeScore) {
-                                bestDeScore = sc;
-                                bestDe = { ok: true, specs, url: target, title, ts: Date.now() };
-                            }
-                            if (sc >= 110) break;
-                        }
-                    }
-                    if (bestDe) {
-                        GM_setValue(cacheKey, bestDe);
-                        return bestDe;
-                    }
-                } else {
-                    const specs = extractKeyValueMap(doc);
-                    if (Object.keys(specs).length > 2) {
-                        const title = textOf(doc.querySelector('h1')) || doc.title;
-                        if (scoreCandidate(title + ' ' + url, model, oursSpecs) >= 0) {
-                            const result = { ok: true, specs, url: url, title, ts: Date.now() };
-                            GM_setValue(cacheKey, result);
-                            return result;
-                        }
-                    }
-                }
-            } catch (e) {}
-        }
-        return { ok: false, specs: {} };
-    }
-
-    GM_addStyle(`
-        #ks-spec-root { position: fixed !important; right: 105px !important; bottom: 22px !important; z-index: 2147483647 !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important; }
-        #ks-spec-toggle { background: #0f172a !important; color: #ffffff !important; border: 2px solid #38bdf8 !important; border-radius: 20px !important; padding: 8px 16px !important; cursor: pointer !important; font-size: 12px !important; font-weight: 700 !important; box-shadow: 0 4px 18px rgba(0,0,0,0.45) !important; transition: 0.2s !important; display: inline-block !important; }
-        #ks-spec-toggle:hover { transform: scale(1.04); background: #1e293b !important; }
-        #ks-spec-toggle.diff { background: #dc2626 !important; border-color: #fca5a5 !important; }
-        #ks-spec-toggle.ok { background: #16a34a !important; border-color: #86efac !important; }
-        #ks-spec-toggle.wait { background: #d97706 !important; border-color: #fde68a !important; }
-        #ks-spec-panel { display: none; position: fixed !important; right: 20px !important; bottom: 75px !important; width: min(780px, calc(100vw - 30px)) !important; max-height: min(80vh, 670px) !important; overflow: auto !important; background: #ffffff !important; color: #1e293b !important; border-radius: 12px !important; box-shadow: 0 20px 50px rgba(0,0,0,0.5) !important; border: 1px solid #cbd5e1 !important; z-index: 2147483647 !important; }
-        #ks-spec-panel.open { display: block !important; }
-        #ks-spec-panel header { position: sticky; top: 0; background: #0f172a; color: #f8fafc; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; z-index: 2; font-size: 13px; font-weight: 600; }
-        #ks-spec-panel header button { background: transparent; color: #f8fafc; border: 1px solid #475569; border-radius: 5px; padding: 4px 9px; cursor: pointer; font-size: 11px; }
-        .ks-meta { padding: 6px 12px; font-size: 11px; color: #475569; border-bottom: 1px solid #f1f5f9; }
-        .ks-meta a { color: #2563eb; text-decoration: none; font-weight: 500; }
-        .ks-meta a:hover { text-decoration: underline; }
-        .ks-chip { display: inline-block; padding: 2px 7px; border-radius: 6px; background: #f1f5f9; margin-right: 6px; font-size: 11px; font-weight: 500; }
-        .ks-table { width: 100%; border-collapse: collapse; font-size: 11px; }
-        .ks-table th, .ks-table td { padding: 5px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: top; text-align: left; }
-        .ks-table th { background: #f8fafc; position: sticky; top: 35px; font-weight: 600; color: #334155; }
-        .ks-st-diff { background: #fef2f2; }
-        .ks-st-partial { background: #fffbeb; }
-        .ks-de-tr { color: #0f766e; font-size: 10px; font-style: italic; margin-top: 2px; line-height: 1.3; }
-        .characteristics__row.ks-row-ok { background: #dcfce7 !important; border-radius: 4px !important; }
-        .characteristics__row.ks-row-ok .characteristics__property { background: #dcfce7 !important; color: #166534 !important; font-weight: 600 !important; }
-        .characteristics__row.ks-row-diff { background: #fee2e2 !important; border-radius: 4px !important; }
-        .characteristics__row.ks-row-diff .characteristics__name { color: #dc2626 !important; font-weight: 700 !important; }
-        .characteristics__row.ks-row-diff .characteristics__property { background: #fee2e2 !important; color: #991b1b !important; font-weight: 600 !important; }
-        .characteristics__row.ks-row-partial { background: #fef3c7 !important; border-radius: 4px !important; }
-        .characteristics__row.ks-row-partial .characteristics__name { color: #d97706 !important; font-weight: 700 !important; }
-        .characteristics__row.ks-row-partial .characteristics__property { background: #fef3c7 !important; color: #92400e !important; font-weight: 600 !important; }
-        .ks-cell-ok { background: #dcfce7 !important; font-weight: 600 !important; }
-        .ks-cell-diff { background: #fee2e2 !important; font-weight: 600 !important; box-shadow: inset 0 -3px 0 #dc2626 !important; }
-        .ks-cell-partial { background: #fef3c7 !important; font-weight: 600 !important; box-shadow: inset 0 -3px 0 #d97706 !important; }
-        .ks-showbtn { margin-left: 6px; font-size: 10px; border: 1px solid #cbd5e1; background: #ffffff; border-radius: 8px; padding: 2px 8px; cursor: pointer; color: #2563eb; vertical-align: middle; font-weight: 500; }
-        .ks-showbtn:hover { background: #eff6ff; border-color: #2563eb; }
-        .ks-status { margin-left: 6px; font-size: 13px; vertical-align: middle; }
-        .ks-pop { position: fixed !important; z-index: 2147483647 !important; width: 360px !important; max-width: 90vw !important; background: #ffffff !important; border: 1px solid #94a3b8 !important; border-radius: 10px !important; box-shadow: 0 16px 36px rgba(0,0,0,0.35) !important; padding: 12px !important; font-size: 12px !important; color: #1e293b !important; }
-        .ks-pop-val { margin: 4px 0; padding: 6px; background: #f8fafc; border-radius: 5px; border: 1px solid #e2e8f0; font-size: 11px; white-space: pre-line; }
-        .ks-sub-item { margin: 2px 0; font-size: 11px; }
-        .ks-inline-btn { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 500; text-decoration: none; cursor: pointer; border: 1px solid #cbd5e1; background: #f1f5f9; color: #1e293b; }
-        .ks-inline-btn:hover { background: #e2e8f0; }
-    `);
-
-    function ensureUI() {
-        if (document.getElementById('ks-spec-root')) return;
-        const root = document.createElement('div');
-        root.id = 'ks-spec-root';
-        root.innerHTML = `
-            <button type="button" id="ks-spec-toggle">🔍 Сверка Kaiser v${SCRIPT_VERSION}</button>
-            <div id="ks-spec-panel">
-                <header>
-                    <span>Сверка с kaiser.ru & kaiser-olan.de v${SCRIPT_VERSION}</span>
-                    <div style="display:flex; gap:5px;">
-                        <button type="button" id="ks-clear-cache" title="Очистить кэш">🔄 Кэш</button>
-                        <button type="button" id="ks-run">Запустить</button>
-                        <button type="button" id="ks-close">Закрыть</button>
-                    </div>
-                </header>
-                <div id="ks-spec-body"><div class="ks-meta">Нажмите «Запустить» для проверки.</div></div>
-            </div>
-        `;
-        document.body.appendChild(root);
-        document.getElementById('ks-spec-toggle').onclick = () => document.getElementById('ks-spec-panel').classList.toggle('open');
-        document.getElementById('ks-close').onclick = () => document.getElementById('ks-spec-panel').classList.remove('open');
-        document.getElementById('ks-run').onclick = () => runNow();
-        document.getElementById('ks-clear-cache').onclick = () => { alert('Кэш ответов сброшен!'); runNow(); };
-    }
-
-    function setBody(html) {
-        const b = document.getElementById('ks-spec-body');
-        if (b) b.innerHTML = html;
-    }
-
-    function showPop(anchor, row, ruUrl, deUrl) {
-        document.querySelectorAll('.ks-pop').forEach(p => p.remove());
-        const pop = document.createElement('div');
-        pop.className = 'ks-pop';
-        let subItemsHtml = '';
-        const subList = row.subItemsRu || row.subItemsDe;
-        if (subList && subList.length) {
-            subItemsHtml = '<div style="margin-top:5px; font-size:11px;"><b>Разбивка подпунктов:</b>' +
-                subList.map(m => `<div class="ks-sub-item">${m.ok ? '✅' : '❌'} ${escapeHtml(m.text)}</div>`).join('') + '</div>';
-        }
-        const deTr = translateDe(row.de);
-        pop.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:4px;">
-                <b>${escapeHtml(row.name)}</b>
-                <button type="button" class="ks-pop-close" style="background:none; border:none; color:#64748b; font-size:14px; cursor:pointer;">✕</button>
-            </div>
-            <div style="margin-top:6px; font-size:11px; color:#64748b;">У нас (kaiser-store.ru):</div>
-            <div class="ks-pop-val">${escapeHtml(row.ours)}</div>
-            ${subItemsHtml}
-            <div style="font-size:11px; color:#64748b;">kaiser.ru:</div>
-            <div class="ks-pop-val">${escapeHtml(row.ru)}</div>
-            <div style="font-size:11px; color:#64748b;">kaiser-olan.de:</div>
-            <div class="ks-pop-val">${escapeHtml(row.de)}${deTr ? `<div class="ks-de-tr">↳ ${escapeHtml(deTr)}</div>` : ''}</div>
-            <div style="display:flex; gap:6px; margin-top:8px;">
-                <button type="button" class="ks-copy-ru" style="padding:4px 8px; font-size:11px; background:#0f172a; color:#fff; border:none; border-radius:4px; cursor:pointer;">Копировать RU</button>
-                <button type="button" class="ks-copy-de" style="padding:4px 8px; font-size:11px; background:#475569; color:#fff; border:none; border-radius:4px; cursor:pointer;">Копировать DE</button>
-            </div>
-        `;
-        document.body.appendChild(pop);
-        const r = anchor.getBoundingClientRect();
-        let left = r.left, top = r.bottom + 6;
-        if (top + 280 > window.innerHeight) top = Math.max(10, r.top - 290);
-        if (left + 370 > window.innerWidth) left = window.innerWidth - 380;
-        pop.style.left = Math.max(10, left) + 'px';
-        pop.style.top = Math.max(10, top) + 'px';
-        pop.querySelector('.ks-copy-ru').onclick = () => { copyText(row.ru); pop.querySelector('.ks-copy-ru').textContent = 'Скопировано'; };
-        pop.querySelector('.ks-copy-de').onclick = () => { copyText(row.de); pop.querySelector('.ks-copy-de').textContent = 'Скопировано'; };
-        pop.querySelector('.ks-pop-close').onclick = () => pop.remove();
-    }
-
-    document.addEventListener('click', e => {
-        if (!e.target.closest('.ks-pop, .ks-showbtn')) document.querySelectorAll('.ks-pop').forEach(p => p.remove());
     });
-
-    function highlightSingleCard(rows, ruUrl, deUrl) {
-        document.querySelectorAll('.characteristics__row, tr').forEach(row => {
-            if (row.closest('#ks-spec-root, .ks-pop')) return;
-            const nameEl = row.querySelector('.characteristics__name, td:first-child');
-            if (!nameEl) return;
-            const targetNorm = normKey(textOf(nameEl));
-            const rec = rows.find(r => normKey(r.name) === targetNorm);
-            if (!rec) return;
-
-            row.classList.remove('ks-row-ok', 'ks-row-diff', 'ks-row-partial');
-            row.querySelectorAll('.ks-status, .ks-showbtn').forEach(n => n.remove());
-            if (rec.status === 'ok') row.classList.add('ks-row-ok');
-            else if (rec.status === 'diff') row.classList.add('ks-row-diff');
-            else if (rec.status === 'partial') row.classList.add('ks-row-partial');
-
-            const st = document.createElement('span');
-            st.className = 'ks-status';
-            st.textContent = rec.status === 'diff' ? '❌' : (rec.status === 'ok' ? '✔️' : '⚠️');
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'ks-showbtn';
-            btn.textContent = 'оф. сайты';
-            btn.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); showPop(btn, rec, ruUrl, deUrl); };
-            nameEl.appendChild(st);
-            nameEl.appendChild(btn);
-        });
+    doc.querySelectorAll('dl').forEach(dl => { if (own(dl)) return; const dt = dl.querySelectorAll('dt'), dd = dl.querySelectorAll('dd'); dt.forEach((d, i) => { if (dd[i]) put(textOf(d), textOf(dd[i]), ''); }); });
+    return map;
+}
+function extractDescriptionSpecs(doc) {
+    const map = {};
+    const cont = doc.querySelector('#tab-description, #tab-beschreibung, [itemprop="description"], .tab-content[id*="description"], .woocommerce-product-details__short-description, .product-description, .entry-content');
+    if (!cont) return { map, count: 0, text: '', items: [] };
+    const blocks = Array.from(cont.querySelectorAll('p,div,li')).filter(el => !el.querySelector('p,div,li,table,ul')).map(el => textOf(el)).filter(t => t && t !== '&nbsp;');
+    const heads = [
+        { re: /^(\d+)\s+(?:специальных?\s+функци\w*|sonderfunktionen|specialfunktionen)/i, key: 'Количество специальных функций', list: 'Специальные функции' },
+        { re: /^(\d+)\s+(уровн\w+\s+мощности(?:\s+(.+))?|leistungsstufen(?:\s+(.+))?)/i, key: 'Количество уровней мощности', dyn: true },
+        { re: /^разморозка по весу|^auftauen nach gewicht/i, key: 'Размораживание по весу', val: 'есть' },
+        { re: /^кварцовый гриль|^quarzgrill/i, key: 'Гриль', val: 'кварцевый' },
+        { re: /^система горячего воздуха|^hei[sß]luftsystem/i, key: 'Конвекция', val: 'есть' },
+        { re: /^электронный таймер|^elektronische schaltuhr/i, key: 'Таймер', val: 'есть (электронный)' },
+        { re: /^индикатор остаточного тепла|^restw[aä]rmeanzeige/i, key: 'Индикатор остаточного тепла', val: 'есть' },
+        { re: /^ankoch-elektronik|^ankochautomatik/i, key: 'Автоматика закипания', val: 'есть' },
+        { re: /^glaskeramik-kochfelder|^керамическая варочная поверхность/i, key: 'Материал поверхности', val: 'стеклокерамика' }
+    ];
+    const isHead = t => heads.some(h => h.re.test(t)) || /^пользовательские приложения/i.test(t) || /^\d+\s+(уровн|special|sonder|специальн)/i.test(t);
+    let allItems = [];
+    for (let i = 0; i < blocks.length; i++) {
+        const t = blocks[i];
+        const kv = t.match(/^([^:]{2,60}):\s*(.+)$/);
+        if (kv && !/https?/i.test(kv[1])) { const k = kv[1].trim(), v = kv[2].trim(); if (k && v && map[k] == null) map[k] = v; }
+        for (const h of heads) {
+            const m = t.match(h.re); if (!m) continue;
+            if (h.dyn) {
+                const suf = (m[2] || m[3] || '').trim(); let key = h.key;
+                if (/свч/i.test(suf)) key = 'Количество уровней мощности СВЧ';
+                else if (/горяч|heissluft|конвекц/i.test(suf)) key = 'Количество уровней мощности микроволн + конвекция';
+                else if (/грил|grill/i.test(suf)) key = 'Количество уровней мощности микроволн + гриль';
+                else if (suf) key = h.key + ' ' + suf;
+                if (map[key] == null) map[key] = m[1];
+            } else if (h.list) {
+                if (map[h.key] == null) map[h.key] = m[1];
+                const items = [];
+                for (let j = i + 1; j < blocks.length; j++) {
+                    const nt = blocks[j];
+                    if (isHead(nt) || /^[^:]{2,60}:\s/.test(nt)) break;
+                    if (nt.includes('•')) nt.split('•').forEach(x => { const it = x.trim(); if (it.length > 1) { const tr = translateDe(it); items.push(tr && tr !== it ? it + ' (' + tr + ')' : it); } });
+                }
+                if (items.length) {
+                    allItems = allItems.concat(items);
+                    if (map[h.list] == null) map[h.list] = items.join('; ');
+                    if (map['Автопрограммы'] == null) map['Автопрограммы'] = items.join('; ');
+                    if (map['Количество автопрограмм'] == null) map['Количество автопрограмм'] = String(items.length);
+                }
+            } else if (h.val) {
+                let v = h.val;
+                if (h.key === 'Размораживание по весу') { const rng = blocks.slice(i + 1, i + 3).join(' ').match(/от\s*([\d.,]+)\s*до\s*([\d.,]+)\s*кг/i); if (rng) v += ` (${rng[1]}–${rng[2]} кг)`; }
+                if (map[h.key] == null) map[h.key] = v;
+            }
+        }
+        if (/^пользовательские приложения/i.test(t)) { const mm = blocks.slice(i + 1, i + 3).join(' ').match(/до\s*(\d+)\s*последовательных/i); if (mm && map['Пользовательские программы (шагов)'] == null) map['Пользовательские программы (шагов)'] = mm[1]; }
     }
+    const rawText = blocks.join(' \n ');
+    const text = translateDe(rawText) || rawText;
+    return { map, count: Object.keys(map).length, text, items: allItems };
+}
+function mergeSpecs(doc) {
+    const specs = extractKeyValueMap(doc);
+    const d = extractDescriptionSpecs(doc);
+    let added = 0;
+    for (const [k, v] of Object.entries(d.map)) if (specs[k] == null) { specs[k] = v; added++; }
+    return { specs, descAdded: added, descText: d.text, descItems: d.items };
+}
 
-    async function promptManualRuUrl(model) {
-        const manual = prompt(`Вставьте прямую ссылку на товар "${model}" с сайта kaiser.ru:`);
-        if (!manual || !manual.includes('kaiser.ru')) return;
+/* ==================== СЕТЬ / ПОИСК ==================== */
+function gmFetch(url, ms = 8500) {
+    return new Promise((res, rej) => {
         try {
-            setBody(`<div class="ks-meta">Загрузка карточки по указанной ссылке: ${escapeHtml(manual)}...</div>`);
-            const res = await gmFetch(manual);
-            const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
-            const specs = extractKeyValueMap(doc);
-            if (Object.keys(specs).length > 2) {
-                const title = textOf(doc.querySelector('h1')) || model;
-                GM_setValue('kaiser_ru_v8_' + modelKey(model), { ok: true, specs, url: manual, title, ts: Date.now() });
-                alert('Характеристики с kaiser.ru сохранены! Запускаю повторную сверку.');
-                runOurProduct();
-            } else alert('На указанной странице не найдены характеристики товара.');
-        } catch (e) { alert('Ошибка при загрузке ссылки: ' + e.message); }
+            GM_xmlhttpRequest({ method: 'GET', url, timeout: ms, headers: { 'User-Agent': navigator.userAgent, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ru,en;q=0.9,de;q=0.8' }, onload: r => res(r), onerror: e => rej(e || new Error('net')), ontimeout: () => rej(new Error('timeout')) });
+        } catch (e) { rej(e); }
+    });
+}
+function evaluateCandidate(doc, url, model, ourColor) {
+    const h1 = textOf(doc.querySelector('h1')) || doc.title || '';
+    if (!h1 || /не найден|страница не найдена|404|каталог|suche|поиск/i.test(h1)) return null;
+    const core = modelCore(model), full = modelKey(model);
+    const info = textOf(doc.querySelector('.product-info, #product')) || '';
+    const mf = (info.match(/Модель:\s*([A-Za-zА-Я0-9 \-]+)/i) || [])[1] || '';
+    const cm = extractModel(mf) || extractModel(h1);
+    const ck = modelKey(cm || h1);
+    if (!core || !ck.includes(core)) return null;
+    const mg = mergeSpecs(doc);
+    if (Object.keys(mg.specs).length <= 2) return null;
+    const color = colorFromSpecs(mg.specs) || detectColor(h1) || colorHintFromModel(cm);
+    const exact = ck.includes(full);
+    let score = exact ? 2 : 0;
+    if (ourColor && color && color.key === ourColor.key) score += 2; else if (ourColor && color) score -= 1;
+    return { ok: true, specs: mg.specs, descAdded: mg.descAdded, descText: mg.descText, descItems: mg.descItems, url, title: h1, modelOfficial: cm || h1, color, exact, score, ts: Date.now() };
+}
+function pickBest(b, c) { if (!c) return b; if (!b || c.score > b.score) return c; return b; }
+async function searchKaiserRu(model, ourColor, onProgress) {
+    const ck = CACHE_PREFIX_RU + modelKey(model) + '_' + (ourColor ? ourColor.key : 'x');
+    const cached = GM_getValue(ck, null);
+    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached;
+    const clean = model.replace(/\s+/g, ' ').trim();
+    const noSp = modelKey(clean), core = modelCore(clean);
+    const cm = clean.match(/^([A-ZА-Я]{1,4}\s*\d{2,5})/i);
+    const coreModel = cm ? cm[1] : clean;
+    const queries = [clean, noSp]; if (coreModel && !queries.includes(coreModel)) queries.push(coreModel);
+    if (onProgress) onProgress('Запрос к kaiser.ru (' + clean + ')...');
+    const slug = clean.toLowerCase().replace(/\s+/g, '-');
+    const direct = [
+        RU_ORIGIN + '/vstraivaemaia_tehnika/' + encodeURIComponent(clean.toLowerCase()) + '.html',
+        RU_ORIGIN + '/vstraivaemaia_tehnika/' + slug + '.html',
+        RU_ORIGIN + '/vstraivaemaia_tehnika/' + noSp.toLowerCase() + '.html',
+        RU_ORIGIN + '/otdelnostoiashchaia_tehnika/' + slug + '.html',
+        RU_ORIGIN + '/mikrovoln/' + encodeURIComponent(clean.toLowerCase()) + '.html'
+    ];
+    let best = null;
+    for (const u of direct) {
+        try {
+            const r = await gmFetch(u, 4000);
+            if (r.status === 200) {
+                const c = evaluateCandidate(new DOMParser().parseFromString(r.responseText, 'text/html'), u, model, ourColor);
+                if (c) { if (c.score >= 4) { GM_setValue(ck, c); return c; } best = pickBest(best, c); }
+            }
+        } catch (e) {}
     }
-
-    async function runOurProduct() {
-        const title = textOf(document.querySelector('h1')) || document.title;
-        const model = extractModel(title) || extractModel(location.pathname);
-        if (!model) { setBody('<div class="ks-meta">Не удалось определить модель Kaiser из названия или URL.</div>'); return; }
-
-        const ours = extractKeyValueMap(document);
-        const t = document.getElementById('ks-spec-toggle');
-        if (t) { t.className = 'wait'; t.textContent = 'Сверка: опрос kaiser.ru & de...'; }
-        setBody(`<div class="ks-meta">Модель: <b>${escapeHtml(model)}</b>. Опрашиваю kaiser.ru и kaiser-olan.de...</div>`);
-
-        const [ruRes, deRes] = await Promise.all([
-            searchKaiserRu(model, msg => setBody(`<div class="ks-meta">${escapeHtml(msg)}</div>`), ours),
-            searchKaiserDe(model, msg => setBody(`<div class="ks-meta">${escapeHtml(msg)}</div>`), ours)
-        ]);
-
-        const rows = compareAll(ours, ruRes.specs, deRes.specs);
-        const diffs = rows.filter(r => r.status === 'diff');
-        const part = rows.filter(r => r.status === 'partial');
-        const ok = rows.filter(r => r.status === 'ok');
-        const deMatched = rows.filter(r => r.de !== '—').length;
-
-        highlightSingleCard(rows, ruRes.url, deRes.url);
-
-        if (t) {
-            t.className = diffs.length > 0 ? 'diff' : (part.length > 0 ? 'wait' : 'ok');
-            t.textContent = diffs.length > 0 ? `Сверка: ${diffs.length} расхожд.` : (part.length > 0 ? `Сверка: ${part.length} частич.` : 'Сверка: совпало ✔️');
-        }
-
-        const tableHtml = rows.map(r => `
-            <tr class="${r.status === 'diff' ? 'ks-st-diff' : (r.status === 'partial' ? 'ks-st-partial' : '')}">
-                <td><b>${escapeHtml(r.name)}</b></td>
-                <td>${escapeHtml(r.ours)}</td>
-                <td>${escapeHtml(r.ru)}</td>
-                <td>${deCell(r.de)}</td>
-                <td style="text-align:center;">${r.status === 'diff' ? '❌' : (r.status === 'ok' ? '✔️' : '⚠️')}</td>
-            </tr>
-        `).join('');
-
-        let ruStatusText = '';
-        if (ruRes.url) ruStatusText = `<a href="${ruRes.url}" target="_blank">🔗 kaiser.ru</a> (${Object.keys(ruRes.specs).length} хар.)`;
-        else if (ruRes.blocked) ruStatusText = `⚠️ kaiser.ru блокирует (HTTP ${ruRes.status})`;
-        else {
-            const sUrl = ruRes.searchUrl || `${RU_ORIGIN}/search/?search=${encodeURIComponent(model)}`;
-            ruStatusText = `❌ kaiser.ru: не найден в каталоге <a href="${sUrl}" target="_blank" class="ks-inline-btn">🔍 Проверить поиск</a> <button type="button" class="ks-inline-btn" id="ks-btn-manual-ru">✏️ Задать URL</button>`;
-        }
-
-        setBody(`
-            <div class="ks-meta">Товар: <b>${escapeHtml(title)}</b> (Модель: <b>${escapeHtml(model)}</b>)</div>
-            <div class="ks-meta" style="line-height: 22px;">
-                ${ruStatusText} |
-                ${deRes.url ? `<a href="${deRes.url}" target="_blank">🔗 kaiser-olan.de</a> (${Object.keys(deRes.specs).length} хар., сопоставлено: ${deMatched})` : '❌ kaiser-olan.de не найден'}
-            </div>
-            <div class="ks-meta">
-                <span class="ks-chip" style="color:#dc2626;">Расхождений: ${diffs.length}</span>
-                <span class="ks-chip" style="color:#d97706;">Частично: ${part.length}</span>
-                <span class="ks-chip" style="color:#16a34a;">Совпало: ${ok.length}</span>
-            </div>
-            <table class="ks-table">
-                <thead><tr><th>Характеристика</th><th>kaiser-store</th><th>kaiser.ru</th><th>kaiser-olan.de</th><th>Итог</th></tr></thead>
-                <tbody>${tableHtml || '<tr><td colspan="5" style="text-align:center; padding:10px;">Нет данных для отображения</td></tr>'}</tbody>
-            </table>
-        `);
-
-        const manualBtn = document.getElementById('ks-btn-manual-ru');
-        if (manualBtn) manualBtn.onclick = () => promptManualRuUrl(model);
+    for (const q of queries) {
+        const su = RU_ORIGIN + '/search/?search=' + encodeURIComponent(q);
+        try {
+            const r = await gmFetch(su, 6000);
+            if (r.status === 403 || r.status === 429) return { ok: false, specs: {}, blocked: true, status: r.status, query: clean };
+            if (r.responseText && (r.responseText.includes('SmartCaptcha') || r.responseText.includes('challenge-form'))) return { ok: false, specs: {}, captcha: true, query: clean };
+            if (r.status !== 200) continue;
+            const doc = new DOMParser().parseFromString(r.responseText, 'text/html');
+            const urls = [], seen = new Set();
+            for (const a of Array.from(doc.querySelectorAll('a[href]'))) {
+                const href = a.getAttribute('href') || '';
+                if (!href || href.startsWith('#') || href.startsWith('javascript:')) continue;
+                let dec = href; try { dec = decodeURIComponent(href); } catch (e) {}
+                const comb = (dec + ' ' + textOf(a)).toLowerCase();
+                if (comb.includes('/search/') || comb.includes('route=product/search') || comb.includes('/cart') || comb.includes('/checkout')) continue;
+                if (!modelKey(comb).includes(core)) continue;
+                let abs; try { abs = new URL(href, RU_ORIGIN).href; } catch (e) { continue; }
+                if (seen.has(abs)) continue; seen.add(abs);
+                urls.push({ url: abs, exact: modelKey(comb).includes(noSp) });
+            }
+            urls.sort((a, b) => (b.exact ? 1 : 0) - (a.exact ? 1 : 0));
+            for (const c of urls.slice(0, 4)) {
+                try {
+                    const pr = await gmFetch(c.url, 6000);
+                    if (pr.status !== 200) continue;
+                    const cand = evaluateCandidate(new DOMParser().parseFromString(pr.responseText, 'text/html'), c.url, model, ourColor);
+                    if (cand) { if (cand.score >= 4) { GM_setValue(ck, cand); return cand; } best = pickBest(best, cand); }
+                } catch (e) {}
+            }
+        } catch (e) {}
     }
+    if (best) { GM_setValue(ck, best); return best; }
+    return { ok: false, specs: {}, query: clean, notFound: true, searchUrl: RU_ORIGIN + '/search/?search=' + encodeURIComponent(clean) };
+}
+async function searchKaiserDe(model, ourColor, onProgress) {
+    const ck = CACHE_PREFIX_DE + modelKey(model) + '_' + (ourColor ? ourColor.key : 'x');
+    const cached = GM_getValue(ck, null);
+    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) return cached;
+    const clean = model.replace(/\s+/g, ' ').trim();
+    const slug = clean.toLowerCase().replace(/\s+/g, '-');
+    const core = modelCore(clean), mk = modelKey(clean);
+    const cands = [DE_ORIGIN + '/produkt/' + slug + '/', DE_ORIGIN + '/einbaubackofen/' + slug + '/', DE_ORIGIN + '/kuhlschranke/' + slug + '/', DE_ORIGIN + '/' + slug + '/'];
+    if (onProgress) onProgress('Запрос к kaiser-olan.de (' + clean + ')...');
+    let best = null;
+    for (const u of cands) {
+        try {
+            const r = await gmFetch(u);
+            if (r.status === 404) continue;
+            const c = evaluateCandidate(new DOMParser().parseFromString(r.responseText, 'text/html'), u, model, ourColor);
+            if (c) { if (c.score >= 4) { GM_setValue(ck, c); return c; } best = pickBest(best, c); }
+        } catch (e) {}
+    }
+    try {
+        const r = await gmFetch(DE_ORIGIN + '/?s=' + encodeURIComponent(clean));
+        const doc = new DOMParser().parseFromString(r.responseText, 'text/html');
+        const urls = [], seen = new Set();
+        for (const a of Array.from(doc.querySelectorAll('a[href]'))) {
+            const href = a.getAttribute('href') || '';
+            let dec = href; try { dec = decodeURIComponent(href); } catch (e) {}
+            if (!modelKey(dec + ' ' + a.textContent).includes(core)) continue;
+            if (dec.includes('/?s=') || dec.includes('/category/')) continue;
+            let abs; try { abs = new URL(href, DE_ORIGIN).href; } catch (e) { continue; }
+            if (seen.has(abs)) continue; seen.add(abs);
+            urls.push({ url: abs, exact: modelKey(dec + ' ' + a.textContent).includes(mk) });
+        }
+        urls.sort((a, b) => (b.exact ? 1 : 0) - (a.exact ? 1 : 0));
+        for (const c of urls.slice(0, 4)) {
+            try {
+                const pr = await gmFetch(c.url);
+                const cand = evaluateCandidate(new DOMParser().parseFromString(pr.responseText, 'text/html'), c.url, model, ourColor);
+                if (cand) { if (cand.score >= 4) { GM_setValue(ck, cand); return cand; } best = pickBest(best, cand); }
+            } catch (e) {}
+        }
+    } catch (e) {}
+    if (best) { GM_setValue(ck, best); return best; }
+    return { ok: false, specs: {} };
+}
+function colorNoteFor(res, ourColor) {
+    if (!res || !res.ok || !ourColor) return '';
+    if (res.color && res.color.key !== ourColor.key) return '⚠️ другой цвет: у нас «' + ourColor.label + '», на сайте «' + res.color.label + '»';
+    if (!res.exact) return '⚠️ вариант модели: ' + (res.modelOfficial || '');
+    return '';
+}
+function clearCache() {
+    try { let n = 0; for (const k of GM_listValues()) if (/^ks_(ru|de)_v\d+_/.test(k)) { GM_deleteValue(k); n++; } return n; } catch (e) { return 0; }
+}
 
-    function isComparePage() { return /\/compare\//.test(location.pathname); }
-
-    function getCompareRowsDom() {
-        const rows = [];
-        document.querySelectorAll('.compare-table-block__row.js-compare-row').forEach(row => {
-            const nameEl = row.querySelector('.js-compare-cell-title');
-            if (!nameEl) return;
-            const name = textOf(nameEl);
-            if (!name) return;
-            const cells = Array.from(row.querySelectorAll('.js-compare-cell:not(.js-compare-cell-title)'));
-            if (cells.length > 0) rows.push({ name, rowEl: row, cells });
+/* ==================== UI ==================== */
+GM_addStyle(`
+#ks-root{position:fixed;inset:0;z-index:2147483640;pointer-events:none;color:#212121;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:13px;line-height:1.45}
+:where(#ks-root *){box-sizing:border-box;margin:0;padding:0;font-family:inherit;line-height:inherit}
+#ks-toggle{pointer-events:auto;position:fixed;right:18px;bottom:18px;display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#e2001a,#b00016);border:1px solid #b00016;color:#fff;padding:11px 18px;border-radius:999px;cursor:pointer;font-size:13px;font-weight:700;box-shadow:0 8px 24px rgba(226,0,26,.35)}
+#ks-toggle .led{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.5)}
+#ks-toggle.ok .led{background:#7CFC9A}#ks-toggle.diff .led{background:#ffd7d7}#ks-toggle.partial .led{background:#ffe08a}#ks-toggle.wait .led{background:#ffe08a;animation:ksp 1s infinite}
+@keyframes ksp{50%{opacity:.3}}
+#ks-panel{pointer-events:auto;position:fixed;right:16px;bottom:70px;width:min(760px,calc(100vw - 24px));max-height:min(86vh,820px);display:none;flex-direction:column;background:#fff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.18)}
+#ks-panel.open{display:flex}
+#ks-head{display:flex;align-items:center;gap:9px;padding:12px 15px;border-bottom:1px solid #eceff1;flex-wrap:wrap;background:#fff}
+#ks-head .logo{width:32px;height:32px;border-radius:8px;background:linear-gradient(135deg,#e2001a,#b00016);display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;font-size:15px}
+#ks-head b{font-size:13.5px;letter-spacing:.04em;text-transform:uppercase;color:#212121}
+#ks-head .ver{font-size:10px;color:#6b7280;border:1px solid #e5e7eb;padding:3px 8px;border-radius:999px}
+#ks-head .st{margin-left:auto;font-size:11px;font-weight:700;padding:5px 11px;border-radius:999px;border:1px solid #e5e7eb;color:#6b7280}
+#ks-head .st.ok{color:#16a34a;border-color:#bbf7d0;background:#f0fdf4}#ks-head .st.diff{color:#dc2626;border-color:#fecaca;background:#fef2f2}#ks-head .st.partial{color:#d97706;border-color:#fde68a;background:#fffbeb}
+.ks-hbtn{background:#fff;border:1px solid #e5e7eb;color:#6b7280;border-radius:999px;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer}
+.ks-hbtn.on{color:#fff;background:#e2001a;border-color:#e2001a}
+#ks-close{background:#fff;border:1px solid #e5e7eb;color:#6b7280;width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:14px}
+#ks-body{overflow-y:auto;padding:14px 15px;flex:1;background:#fafafa}
+#ks-body::-webkit-scrollbar{width:10px}#ks-body::-webkit-scrollbar-thumb{background:#e2001a;border-radius:99px;border:2px solid #fafafa}
+.ks-meta{font-size:11.5px;color:#6b7280;margin-bottom:8px}.ks-meta b{color:#212121}
+.ks-meta a{color:#e2001a;text-decoration:none;font-weight:600}.ks-meta a:hover{text-decoration:underline}
+.ks-chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px}
+.ks-chip{display:inline-flex;gap:6px;font-size:11px;font-weight:700;padding:6px 12px;border-radius:999px;background:#fff;border:1px solid #e5e7eb;color:#6b7280}
+.ks-chip.diff{background:#fef2f2;border-color:#fecaca;color:#dc2626}
+.ks-chip.ok{background:#f0fdf4;border-color:#bbf7d0;color:#16a34a}
+.ks-chip.partial{background:#fffbeb;border-color:#fde68a;color:#d97706}
+.ks-chip.warn{background:#fffbeb;border-color:#fde68a;color:#d97706}
+.ks-src{border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;margin-bottom:12px;background:#fff}
+.ks-src-head{background:#fff;padding:10px 14px;font-size:12px;font-weight:700;display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid #eceff1;color:#212121}
+.ks-src-head a{color:#e2001a;font-size:10.5px;text-decoration:none;padding:4px 9px;border:1px solid #fecaca;border-radius:999px;background:#fef2f2}
+.ks-table{width:100%;border-collapse:collapse;font-size:11.5px;background:#fff}
+.ks-table th{background:#f7f7f8;color:#6b7280;text-align:left;padding:8px 12px;font-size:10px;text-transform:uppercase}
+.ks-table td{padding:9px 12px;border-top:1px solid #f0f0f0;vertical-align:top;word-break:break-word}
+.ks-table tr.diff td{background:#fef2f2}.ks-table tr.partial td{background:#fffbeb}
+.ks-table td.f{color:#212121;font-weight:600;width:28%}
+.ks-off-tr{display:block}.ks-off-orig{display:block;color:#9ca3af;font-size:10px;margin-top:3px;font-style:italic}
+.ks-note{color:#d97706;font-size:10px;margin-top:3px}
+.ks-show{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:5px 9px;cursor:pointer;font-size:11px;font-weight:700}
+.ks-show.diff{color:#dc2626;border-color:#fecaca}.ks-show.partial{color:#d97706;border-color:#fde68a}.ks-show.ok{color:#16a34a;border-color:#bbf7d0}
+.ks-empty{padding:16px;text-align:center;color:#16a34a;font-size:12px}
+.ks-warn{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;font-size:11.5px;color:#d97706;margin-bottom:10px}
+.ks-btn{display:inline-flex;gap:7px;background:linear-gradient(135deg,#e2001a,#b00016);color:#fff;border:0;border-radius:10px;padding:9px 16px;font-size:12px;font-weight:800;cursor:pointer}
+.ks-btn.ghost{background:#fff;color:#212121;border:1px solid #e5e7eb}
+.ks-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ks-pop{position:fixed;z-index:2147483647;width:min(420px,calc(100vw - 24px));background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.2);padding:14px;font-size:12px;max-height:82vh;overflow-y:auto;color:#212121}
+.ks-pop .lbl{color:#6b7280;font-size:10px;text-transform:uppercase;margin-top:10px;font-weight:700}
+.ks-pop .val{margin-top:4px;padding:8px 10px;background:#f7f7f8;border-radius:8px;border-left:3px solid #e2001a;word-break:break-word;white-space:pre-line}
+.ks-pop .val.orig{border-left-color:#9ca3af;color:#6b7280;font-style:italic;font-size:11px}
+.ks-pop .verdict{margin-top:12px;padding:10px 12px;border-radius:10px;font-size:11.5px}
+.ks-pop .verdict.ok{background:#f0fdf4;color:#16a34a}.ks-pop .verdict.diff{background:#fef2f2;color:#dc2626}
+.ks-pop .verdict.partial{background:#fffbeb;color:#d97706}.ks-pop .verdict.only_one{background:#f7f7f8;color:#6b7280}
+.ks-pop .note{color:#6b7280;font-size:10.5px;margin-top:6px}
+.ks-pop .act{display:flex;gap:7px;margin-top:12px;flex-wrap:wrap}
+.ks-pop button{font-size:11px;padding:6px 11px;border-radius:8px;border:1px solid #e2001a;background:#e2001a;color:#fff;cursor:pointer;font-weight:700}
+.ks-pop button.sec{background:#fff;color:#212121;border-color:#e5e7eb}
+.ks-inline{display:inline-flex;align-items:center;gap:5px;margin-left:8px;padding:3px 10px;border-radius:999px;font-size:10px;font-weight:700;cursor:pointer;border:1px solid;vertical-align:middle;background:#fff}
+.ks-st-ok{color:#16a34a;border-color:#bbf7d0;background:#f0fdf4}
+.ks-st-diff{color:#dc2626;border-color:#fecaca;background:#fef2f2}
+.ks-st-partial{color:#d97706;border-color:#fde68a;background:#fffbeb}
+.ks-st-only_one{color:#6b7280;border-color:#e5e7eb;background:#f7f7f8}
+.characteristics__row.ks-row-ok .characteristics__property{background:rgba(22,163,74,.06)!important;box-shadow:inset 3px 0 0 #22c55e}
+.characteristics__row.ks-row-diff .characteristics__property{background:rgba(220,38,38,.06)!important;box-shadow:inset 3px 0 0 #e2001a}
+.characteristics__row.ks-row-partial .characteristics__property{background:rgba(217,119,6,.06)!important;box-shadow:inset 3px 0 0 #f59e0b}
+.ks-cell-ok{background:rgba(22,163,74,.07)!important;box-shadow:inset 3px 0 0 #22c55e}
+.ks-cell-diff{background:rgba(220,38,38,.07)!important;box-shadow:inset 3px 0 0 #e2001a}
+.ks-cell-partial{background:rgba(217,119,6,.07)!important;box-shadow:inset 3px 0 0 #f59e0b}
+#ks-toast{pointer-events:auto;position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);background:#e2001a;border:1px solid #b00016;color:#fff;padding:11px 20px;border-radius:12px;font-size:13px;font-weight:600;opacity:0;visibility:hidden;transition:.25s;z-index:2147483647}
+#ks-toast.show{opacity:1;visibility:visible;transform:translateX(-50%)}
+`);
+const root = document.createElement('div');
+root.id = 'ks-root';
+root.innerHTML = '<button id="ks-toggle"><span class="led"></span><span id="ks-ttxt">Сверка Kaiser v' + SCRIPT_VERSION + '</span></button>' +
+    '<div id="ks-panel"><div id="ks-head"><div class="logo">K</div><b>Kaiser&nbsp;Сверка</b><span class="ver">v' + SCRIPT_VERSION + '</span>' +
+    '<button id="ks-tr" class="ks-hbtn on">Перевод</button><button id="ks-cache" class="ks-hbtn">Кэш</button><button id="ks-run" class="ks-hbtn">Запустить</button>' +
+    '<span class="st" id="ks-st">idle</span><button id="ks-close">✕</button></div><div id="ks-body"></div></div>' +
+    '<div id="ks-toast"></div>';
+document.body.appendChild(root);
+const $ = id => document.getElementById(id);
+const body = $('ks-body');
+let lastReport = null, toastT = null;
+$('ks-tr').classList.toggle('on', showTr);
+$('ks-tr').onclick = () => { showTr = !showTr; GM_setValue('ks_showtr', showTr); $('ks-tr').classList.toggle('on', showTr); if (lastReport) renderReport(); };
+$('ks-cache').onclick = () => { const n = clearCache(); toast('Кэш очищен (' + n + ')'); lastReport = null; runNow(); };
+$('ks-run').onclick = () => { lastReport = null; runNow(); };
+$('ks-toggle').onclick = () => { const p = $('ks-panel'); if (!p.classList.contains('open')) { p.classList.add('open'); if (!lastReport) runNow(); } else p.classList.remove('open'); };
+$('ks-close').onclick = () => $('ks-panel').classList.remove('open');
+function toast(m) { const t = $('ks-toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+function setSt(cls, txt) { $('ks-st').className = 'st ' + cls; $('ks-st').textContent = txt; $('ks-toggle').className = cls; $('ks-ttxt').textContent = txt; }
+function setBody(h) { body.innerHTML = h; }
+function closePop() { document.querySelectorAll('.ks-pop').forEach(n => n.remove()); }
+const stTitle = s => s === 'diff' ? 'Расхождение' : s === 'ok' ? 'Совпадает' : s === 'partial' ? 'Частичное совпадение' : 'Только с одной стороны';
+function makeInline(rec) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ks-inline ks-st-' + rec.status;
+    b.textContent = rec.status === 'diff' ? '❌ оф.' : rec.status === 'ok' ? '✔️ оф.' : rec.status === 'partial' ? '⚠️ оф.' : '· оф.';
+    b.title = stTitle(rec.status);
+    b.onclick = e => { e.preventDefault(); e.stopPropagation(); showPop(b, rec); };
+    return b;
+}
+function showPop(anchor, rec) {
+    closePop();
+    const p = document.createElement('div'); p.className = 'ks-pop';
+    const ruTr = translateDe(rec.ru), deTr = translateDe(rec.de);
+    const vt = stTitle(rec.status);
+    let subs = '';
+    const sl = rec.subItemsRu || rec.subItemsDe;
+    if (sl && sl.length) subs = '<div class="lbl">Подпункты</div>' + sl.map(m => '<div class="note">' + (m.ok ? '✅' : '❌') + ' ' + escapeHtml(m.text) + '</div>').join('');
+    p.innerHTML = '<b>' + escapeHtml(rec.name) + '</b>' +
+        '<div class="lbl">У нас (kaiser-store.ru)</div><div class="val">' + escapeHtml(rec.ours) + '</div>' + subs +
+        '<div class="lbl">kaiser.ru</div><div class="val">' + escapeHtml(rec.ru) + (ruTr ? '<div class="ks-off-orig">↳ ' + escapeHtml(ruTr) + '</div>' : '') + '</div>' +
+        '<div class="lbl">kaiser-olan.de — оригинал</div><div class="val orig">' + escapeHtml(rec.de) + '</div>' +
+        (deTr ? '<div class="lbl">kaiser-olan.de — перевод</div><div class="val">' + escapeHtml(deTr) + '</div>' : '') +
+        '<div class="verdict ' + rec.status + '"><b>' + vt + '</b>' + (rec.note ? '<br>' + escapeHtml(rec.note) : '') + '</div>' +
+        '<div class="act"><button class="cp-ru">Копировать RU</button><button class="cp-de">Копировать DE</button><button class="sec cl">Закрыть</button></div>';
+    document.body.appendChild(p);
+    const r = anchor.getBoundingClientRect();
+    let left = r.left, top = r.bottom + 6;
+    if (top + 320 > innerHeight) top = Math.max(10, r.top - 330);
+    if (left + 430 > innerWidth) left = innerWidth - 440;
+    p.style.left = Math.max(10, left) + 'px'; p.style.top = Math.max(10, top) + 'px';
+    p.querySelector('.cp-ru').onclick = () => { copyText(rec.ru); p.querySelector('.cp-ru').textContent = 'Скопировано ✓'; };
+    p.querySelector('.cp-de').onclick = () => { copyText(rec.de); p.querySelector('.cp-de').textContent = 'Скопировано ✓'; };
+    p.querySelector('.cl').onclick = closePop;
+}
+document.addEventListener('click', e => { if (!e.target.closest('.ks-pop,.ks-show,.ks-inline')) closePop(); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
+function rowsTableHtml(rows) {
+    if (!rows.length) return '<div class="ks-empty">Нет данных</div>';
+    return '<table class="ks-table"><thead><tr><th>Характеристика</th><th>kaiser-store</th><th>kaiser.ru</th><th>kaiser-olan.de</th><th></th></tr></thead><tbody>' +
+        rows.map(r => '<tr class="' + r.status + '"><td class="f">' + escapeHtml(r.name) + (r.note ? '<div class="ks-note">⚠️ ' + escapeHtml(r.note) + '</div>' : '') + '</td><td>' + escapeHtml(r.ours) + '</td><td>' + offCell(r.ru) + '</td><td>' + offCell(r.de) + '</td><td><button class="ks-show ' + r.status + '" data-name="' + escapeHtml(r.name) + '">' + (r.status === 'diff' ? '❌' : r.status === 'ok' ? '✔️' : '⚠️') + '</button></td></tr>').join('') +
+        '</tbody></table>';
+}
+function bindTablePops(container, rows) {
+    container.querySelectorAll('.ks-show[data-name]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); const rec = rows.find(r => r.name === b.dataset.name); if (rec) showPop(b, rec); });
+}
+function srcLine(res, origin, model, manualId) {
+    if (res && res.url) {
+        const note = res.colorNote ? ' <span class="ks-chip warn">' + escapeHtml(res.colorNote) + '</span>' : '';
+        const d = res.descAdded ? ', из описания: ' + res.descAdded : '';
+        return '<a href="' + res.url + '" target="_blank">🔗 ' + origin + '</a> (' + Object.keys(res.specs).length + ' хар.' + d + ')' + note;
+    }
+    if (res && res.blocked) return '⚠️ ' + origin + ' блокирует (HTTP ' + res.status + ')';
+    if (res && res.captcha) return '⚠️ ' + origin + ': капча';
+    const su = (res && res.searchUrl) || RU_ORIGIN + '/search/?search=' + encodeURIComponent(model);
+    return '❌ ' + origin + ': не найден <a href="' + su + '" target="_blank">🔍 поиск</a>' + (manualId ? ' <button class="ks-btn ghost" id="' + manualId + '" style="padding:4px 10px;font-size:11px">✏️ URL</button>' : '');
+}
+function chipsHtml(rows) {
+    const d = rows.filter(r => r.status === 'diff').length, p = rows.filter(r => r.status === 'partial').length, o = rows.filter(r => r.status === 'ok').length, only = rows.filter(r => r.status === 'only_one').length;
+    return '<div class="ks-chips"><span class="ks-chip diff">расхожд. ' + d + '</span><span class="ks-chip partial">частично ' + p + '</span><span class="ks-chip ok">совпало ' + o + '</span><span class="ks-chip">только у нас ' + only + '</span></div>';
+}
+function renderReport() {
+    if (!lastReport) return;
+    if (lastReport.type === 'product') {
+        const R = lastReport;
+        const manualId = (R.ruRes && !R.ruRes.ok) ? 'ks-manual-ru' : '';
+        setBody('<div class="ks-meta"><b>' + escapeHtml(R.title) + '</b></div><div class="ks-meta">Модель: <b>' + escapeHtml(R.model) + '</b></div>' +
+            '<div class="ks-meta">' + srcLine(R.ruRes, 'kaiser.ru', R.model, manualId) + ' &nbsp;|&nbsp; ' + srcLine(R.deRes, 'kaiser-olan.de', R.model, '') + '</div>' +
+            chipsHtml(R.rows) + '<div class="ks-src"><div class="ks-src-head"><span>Сверка характеристик</span></div>' + rowsTableHtml(R.rows) + '</div>' +
+            '<div class="ks-actions"><button class="ks-btn" id="ks-csv">Скачать CSV</button><button class="ks-btn ghost" id="ks-rerun">Перепроверить</button></div>');
+        bindTablePops(body, R.rows);
+        const mb = $('ks-manual-ru'); if (mb) mb.onclick = () => promptManualRuUrl(R.model);
+    } else {
+        let html = '';
+        lastReport.items.forEach(it => {
+            html += '<div class="ks-meta" style="margin-top:8px"><b>' + escapeHtml(it.title) + '</b> (' + escapeHtml(it.model) + ')</div>' +
+                '<div class="ks-meta">' + srcLine(it.ruRes, 'kaiser.ru', it.model, '') + ' &nbsp;|&nbsp; ' + srcLine(it.deRes, 'kaiser-olan.de', it.model, '') + '</div>' +
+                chipsHtml(it.rows) + '<div class="ks-src"><div class="ks-src-head"><span>Сверка</span></div>' + rowsTableHtml(it.rows) + '</div>';
         });
-        return rows;
+        setBody(html + '<div class="ks-actions"><button class="ks-btn" id="ks-csv">Общий CSV</button><button class="ks-btn ghost" id="ks-rerun">Перепроверить</button></div>');
+        lastReport.items.forEach(it => bindTablePops(body, it.rows));
     }
+    const rr = $('ks-rerun'); if (rr) rr.onclick = () => { lastReport = null; runNow(); };
+    const cv = $('ks-csv'); if (cv) cv.onclick = exportCsv;
+}
+function updateStatus() {
+    if (!lastReport) return;
+    let d = 0, p = 0, nf = 0;
+    const acc = it => { d += it.rows.filter(r => r.status === 'diff').length; p += it.rows.filter(r => r.status === 'partial').length; nf += (it.ruRes && !it.ruRes.ok ? 1 : 0) + (it.deRes && !it.deRes.ok ? 1 : 0); };
+    if (lastReport.type === 'product') acc(lastReport); else lastReport.items.forEach(acc);
+    setSt(nf ? 'wait' : d ? 'diff' : p ? 'partial' : 'ok', nf ? nf + ' не найдено' : (d || p) ? [d ? d + ' расхожд.' : '', p ? p + ' частич.' : ''].filter(Boolean).join(', ') : 'Сверка: совпало');
+}
+const csvEsc = v => '"' + String(v == null ? '' : v).replace(/[\r\n]+/g, ' / ').replace(/"/g, '""') + '"';
+function exportCsv() {
+    if (!lastReport) return toast('Нет данных');
+    const head = ['URL', 'Модель', 'Название', 'Поле', 'У нас', 'kaiser.ru', 'kaiser-olan.de', 'Перевод DE', 'Статус', 'Пояснение'];
+    const lines = [head.map(csvEsc).join(';')];
+    const push = (url, model, title, r) => lines.push([url, model, title, r.name, r.ours, r.ru, r.de, translateDe(r.de), stTitle(r.status), r.note || ''].map(csvEsc).join(';'));
+    if (lastReport.type === 'product') lastReport.rows.forEach(r => push(lastReport.url, lastReport.model, lastReport.title, r));
+    else lastReport.items.forEach(it => it.rows.forEach(r => push(it.url || '', it.model, it.title, r)));
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'kaiser-spec-' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('CSV скачан');
+}
+async function promptManualRuUrl(model) {
+    const manual = prompt('Вставьте прямую ссылку на товар "' + model + '" с сайта kaiser.ru:');
+    if (!manual || !manual.includes('kaiser.ru')) return;
+    try {
+        setBody('<div class="ks-meta">Загрузка карточки: ' + escapeHtml(manual) + '...</div>');
+        const res = await gmFetch(manual);
+        const doc = new DOMParser().parseFromString(res.responseText, 'text/html');
+        const mg = mergeSpecs(doc);
+        if (Object.keys(mg.specs).length > 2) {
+            const title = textOf(doc.querySelector('h1')) || model;
+            GM_setValue(CACHE_PREFIX_RU + modelKey(model) + '_manual', { ok: true, specs: mg.specs, descAdded: mg.descAdded, descText: mg.descText, descItems: mg.descItems, url: manual, title, ts: Date.now(), exact: true });
+            toast('Карточка kaiser.ru сохранена');
+            lastReport = null; runNow();
+        } else toast('На странице не найдены характеристики');
+    } catch (e) { toast('Ошибка загрузки: ' + e.message); }
+}
 
-    function parseCompareProducts(rowsDom) {
-        const cards = document.querySelectorAll('.comparison-card');
-        if (!cards.length) return [];
-        const products = [];
-        cards.forEach((card, idx) => {
-            const titleEl = card.querySelector('.card-type-and-title__title, a.card-type-and-title, [class*="title"], a');
-            const linkEl = card.querySelector('a[href*=".html"], a');
-            const title = titleEl ? textOf(titleEl) : '';
-            const href = linkEl ? linkEl.getAttribute('href') : '';
-            const fullUrl = href ? new URL(href, location.origin).href : '';
-            const model = extractModel(title) || extractModel(href);
-            const specs = {};
-            rowsDom.forEach(r => { if (r.cells[idx]) specs[r.name] = textOf(r.cells[idx]); });
-            products.push({ index: idx, title: title || model, model, url: fullUrl, specs });
+/* ==================== ПОДСВЕТКА ==================== */
+function highlightCard(rows) {
+    document.querySelectorAll('.characteristics__row, tr').forEach(row => {
+        if (row.closest('#ks-root, .ks-pop')) return;
+        row.classList.remove('ks-row-ok', 'ks-row-diff', 'ks-row-partial');
+        row.querySelectorAll('.ks-inline').forEach(n => n.remove());
+        const n = row.querySelector('.characteristics__name, td:first-child'); if (!n) return;
+        const rec = rows.find(r => normKey(r.name) === normKey(textOf(n)));
+        if (!rec || rec.status === 'only_one') return;
+        row.classList.add(rec.status === 'diff' ? 'ks-row-diff' : rec.status === 'partial' ? 'ks-row-partial' : 'ks-row-ok');
+        n.appendChild(makeInline(rec));
+    });
+}
+function highlightCompare(products, rowsDom) {
+    rowsDom.forEach(r => {
+        const tn = normKey(r.name);
+        r.cells.forEach((cell, idx) => {
+            const p = products[idx]; if (!p || !p.rows) return;
+            cell.querySelectorAll('.ks-inline').forEach(n => n.remove());
+            cell.classList.remove('ks-cell-ok', 'ks-cell-diff', 'ks-cell-partial');
+            const rec = p.rows.find(x => normKey(x.name) === tn);
+            if (!rec || rec.status === 'only_one') return;
+            cell.classList.add(rec.status === 'diff' ? 'ks-cell-diff' : rec.status === 'partial' ? 'ks-cell-partial' : 'ks-cell-ok');
+            cell.appendChild(makeInline(rec));
         });
-        return products;
+    });
+}
+
+/* ==================== ЗАПУСК ==================== */
+function buildProgramNames(specs, groups) {
+    const set = new Set();
+    for (const name of Object.keys(specs)) {
+        const g = (groups && groups[name]) || '';
+        if (PROGRAM_GROUP_RE.test(g) || isProgramAlias(name)) set.add(name);
     }
-
-    function highlightCompareTable(products, rowsDom) {
-        rowsDom.forEach(r => {
-            const targetNorm = normKey(r.name);
-            r.cells.forEach((cell, idx) => {
-                const prod = products[idx];
-                if (!prod || !prod.comparisonRows) return;
-                cell.querySelectorAll('.ks-status, .ks-showbtn').forEach(n => n.remove());
-                cell.classList.remove('ks-cell-ok', 'ks-cell-diff', 'ks-cell-partial');
-                const rec = prod.comparisonRows.find(row => normKey(row.name) === targetNorm);
-                if (!rec) return;
-                if (rec.status === 'ok') cell.classList.add('ks-cell-ok');
-                else if (rec.status === 'diff') cell.classList.add('ks-cell-diff');
-                else if (rec.status === 'partial') cell.classList.add('ks-cell-partial');
-                const st = document.createElement('span');
-                st.className = 'ks-status';
-                st.textContent = rec.status === 'diff' ? '❌' : (rec.status === 'ok' ? '✔️' : '⚠️');
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'ks-showbtn';
-                btn.textContent = 'оф. сайты';
-                btn.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); showPop(btn, rec, prod.ruRes ? prod.ruRes.url : '', prod.deRes ? prod.deRes.url : ''); };
-                cell.appendChild(st);
-                cell.appendChild(btn);
-            });
-        });
+    return set;
+}
+async function runOurProduct() {
+    const title = textOf(document.querySelector('h1')) || document.title;
+    const model = extractModel(title) || extractModel(location.pathname);
+    if (!model) { setBody('<div class="ks-warn">Не удалось определить модель Kaiser.</div>'); return; }
+    const groups = {};
+    const ours = extractKeyValueMap(document, groups);
+    const programNames = buildProgramNames(ours, groups);
+    const ourColor = colorFromSpecs(ours) || detectColor(title) || colorHintFromModel(model);
+    setSt('wait', 'Сверка: ищу…');
+    setBody('<div class="ks-meta">Модель: <b>' + escapeHtml(model) + '</b>' + (ourColor ? ', цвет: <b>' + escapeHtml(ourColor.label) + '</b>' : '') + '</div><div class="ks-meta" id="ks-step">Опрос оф. сайтов…</div>');
+    const step = m => { const e = $('ks-step'); if (e) e.textContent = m; };
+    const [ruRes, deRes] = await Promise.all([searchKaiserRu(model, ourColor, step), searchKaiserDe(model, ourColor, step)]);
+    ruRes.colorNote = colorNoteFor(ruRes, ourColor); deRes.colorNote = colorNoteFor(deRes, ourColor);
+    const ctx = { programNames, ruSrc: ruRes.ok ? ruRes : null, deSrc: deRes.ok ? deRes : null };
+    const rows = compareAll(ours, ruRes.specs, deRes.specs, ctx);
+    highlightCard(rows);
+    lastReport = { type: 'product', title, model, url: location.href, rows, ruRes, deRes };
+    renderReport(); updateStatus(); $('ks-panel').classList.add('open');
+}
+function isComparePage() { return /\/compare\//.test(location.pathname); }
+function getCompareRowsDom() {
+    const rows = [];
+    document.querySelectorAll('.compare-table-block__row.js-compare-row').forEach(row => {
+        const n = row.querySelector('.js-compare-cell-title'); if (!n) return;
+        const name = textOf(n); if (!name) return;
+        const cells = Array.from(row.querySelectorAll('.js-compare-cell:not(.js-compare-cell-title)'));
+        if (!cells.length) return;
+        const blk = row.closest('.compare-table-block');
+        const group = blk ? textOf(blk.querySelector('.compare-table-block__title')) : '';
+        rows.push({ name, cells, group });
+    });
+    return rows;
+}
+function parseCompareProducts(rowsDom) {
+    const cards = document.querySelectorAll('.comparison-card');
+    const products = [];
+    cards.forEach((card, idx) => {
+        const t = card.querySelector('.card-type-and-title__title, a.card-type-and-title, [class*="title"], a');
+        const l = card.querySelector('a[href*=".html"], a');
+        const title = t ? textOf(t) : '';
+        const href = l ? l.getAttribute('href') : '';
+        const url = href ? new URL(href, location.origin).href : '';
+        const model = extractModel(title) || extractModel(href);
+        const specs = {}, groups = {};
+        rowsDom.forEach(r => { if (r.cells[idx]) { specs[r.name] = textOf(r.cells[idx]); groups[r.name] = r.group || ''; } });
+        products.push({ index: idx, title: title || model, model, url, specs, groups });
+    });
+    return products;
+}
+async function runCompare() {
+    const rowsDom = getCompareRowsDom();
+    const products = parseCompareProducts(rowsDom);
+    if (!products.length) { setBody('<div class="ks-warn">Товары сравнения не загружены.</div>'); return; }
+    setSt('wait', 'Сверка: сравнение…');
+    const items = [];
+    for (let i = 0; i < products.length; i++) {
+        const p = products[i];
+        const programNames = buildProgramNames(p.specs, p.groups);
+        const ourColor = colorFromSpecs(p.specs) || detectColor(p.title) || colorHintFromModel(p.model);
+        setBody('<div class="ks-meta">Товар ' + (i + 1) + '/' + products.length + ': <b>' + escapeHtml(p.model || p.title) + '</b></div>');
+        const [ruRes, deRes] = await Promise.all([searchKaiserRu(p.model, ourColor, null), searchKaiserDe(p.model, ourColor, null)]);
+        ruRes.colorNote = colorNoteFor(ruRes, ourColor); deRes.colorNote = colorNoteFor(deRes, ourColor);
+        p.ruRes = ruRes; p.deRes = deRes;
+        const ctx = { programNames, ruSrc: ruRes.ok ? ruRes : null, deSrc: deRes.ok ? deRes : null };
+        p.rows = compareAll(p.specs, ruRes.specs, deRes.specs, ctx);
+        items.push(p);
     }
-
-    async function runCompare() {
-        const rowsDom = getCompareRowsDom();
-        const products = parseCompareProducts(rowsDom);
-        if (!products.length) { setBody('<div class="ks-meta">Товары на странице сравнения пока не загружены.</div>'); return; }
-
-        const t = document.getElementById('ks-spec-toggle');
-        if (t) { t.className = 'wait'; t.textContent = `Сверка (${products.length} тов.): опрос оф. сайтов...`; }
-
-        let totalDiffs = 0, totalParts = 0;
-        const panelBlocks = [];
-
-        for (let i = 0; i < products.length; i++) {
-            const p = products[i];
-            setBody(`<div class="ks-meta">Проверяю товар ${i + 1}/${products.length}: <b>${escapeHtml(p.model || p.title)}</b>...</div>`);
-            const [ruRes, deRes] = await Promise.all([searchKaiserRu(p.model, null, p.specs), searchKaiserDe(p.model, null, p.specs)]);
-            p.ruRes = ruRes; p.deRes = deRes;
-            p.comparisonRows = compareAll(p.specs, ruRes.specs, deRes.specs);
-            const diffs = p.comparisonRows.filter(r => r.status === 'diff');
-            const part = p.comparisonRows.filter(r => r.status === 'partial');
-            const ok = p.comparisonRows.filter(r => r.status === 'ok');
-            totalDiffs += diffs.length; totalParts += part.length;
-
-            const tableHtml = p.comparisonRows.map(r => `
-                <tr class="${r.status === 'diff' ? 'ks-st-diff' : (r.status === 'partial' ? 'ks-st-partial' : '')}">
-                    <td><b>${escapeHtml(r.name)}</b></td>
-                    <td>${escapeHtml(r.ours)}</td>
-                    <td>${escapeHtml(r.ru)}</td>
-                    <td>${deCell(r.de)}</td>
-                    <td style="text-align:center;">${r.status === 'diff' ? '❌' : (r.status === 'ok' ? '✔️' : '⚠️')}</td>
-                </tr>
-            `).join('');
-
-            panelBlocks.push(`
-                <div style="border-top: 2px solid #e2e8f0; margin-top: 10px; padding-top: 6px;">
-                    <div class="ks-meta"><b>${escapeHtml(p.title)}</b> (${escapeHtml(p.model)})</div>
-                    <div class="ks-meta">
-                        ${ruRes.url ? `<a href="${ruRes.url}" target="_blank">🔗 kaiser.ru</a>` : '❌ kaiser.ru не найден'} |
-                        ${deRes.url ? `<a href="${deRes.url}" target="_blank">🔗 kaiser-olan.de</a>` : '❌ kaiser-olan.de не найден'}
-                    </div>
-                    <div class="ks-meta">
-                        <span class="ks-chip" style="color:#dc2626;">Расхождений: ${diffs.length}</span>
-                        <span class="ks-chip" style="color:#d97706;">Частично: ${part.length}</span>
-                        <span class="ks-chip" style="color:#16a34a;">Совпало: ${ok.length}</span>
-                    </div>
-                    <table class="ks-table">
-                        <thead><tr><th>Характеристика</th><th>У нас</th><th>kaiser.ru</th><th>kaiser-olan.de</th><th>Итог</th></tr></thead>
-                        <tbody>${tableHtml || '<tr><td colspan="5" style="text-align:center; padding:10px;">Нет данных</td></tr>'}</tbody>
-                    </table>
-                </div>
-            `);
-        }
-
-        highlightCompareTable(products, rowsDom);
-        if (t) {
-            t.className = totalDiffs > 0 ? 'diff' : (totalParts > 0 ? 'wait' : 'ok');
-            t.textContent = totalDiffs > 0 ? `Сверка: ${totalDiffs} расхожд.` : (totalParts > 0 ? `Сверка: ${totalParts} частич.` : 'Сверка: всё совпало ✔️');
-        }
-        setBody(`<div class="ks-meta" style="font-size:12px; font-weight:600;">Сверка сравнения (${products.length} товаров)</div>${panelBlocks.join('')}`);
-    }
-
-    async function runNow() {
-        const panel = document.getElementById('ks-spec-panel');
-        if (panel) panel.classList.add('open');
-        if (isComparePage()) await runCompare();
-        else await runOurProduct();
-    }
-
-    function init() {
-        if (!/kaiser-store\.ru$/.test(location.hostname.replace(/^www\./, ''))) return;
-        ensureUI();
-        try { GM_registerMenuCommand('Сверить с kaiser.ru & de', runNow); } catch (e) {}
-        setTimeout(runNow, 900);
-    }
-
-    init();
+    highlightCompare(products, rowsDom);
+    lastReport = { type: 'compare', items };
+    renderReport(); updateStatus(); $('ks-panel').classList.add('open');
+}
+async function runNow() { $('ks-panel').classList.add('open'); if (isComparePage()) await runCompare(); else await runOurProduct(); }
+(function init() {
+    if (!/kaiser-store\.ru$/.test(location.hostname.replace(/^www\./, ''))) return;
+    try { GM_registerMenuCommand('Сверить с kaiser.ru & de', runNow); } catch (e) {}
+    setSt('', 'Сверка Kaiser v' + SCRIPT_VERSION);
+    setTimeout(runNow, 900);
+})();
 })();
