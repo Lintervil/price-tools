@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ASKO: сверка характеристик (russia ↔ official)
 // @namespace    asko-russia.spec-checker
-// @version      1.4.4
-// @description  Сверяет характеристики asko-russia.ru с ru.asko.com. v1.4.4: добавлена выгрузка отчёта в CSV (для карточки и для сравнения).
+// @version      1.6.2
+// @description  Сверка asko-russia.ru с ru.asko.com: тёмный UI, запуск по кнопке, серия из шапки, программы по спискам (режимы-модификаторы не дают ложных ❌), «Ночь»↔«Ночной режим», протечки — оранжевый с текстом оф., CSV
 // @author       internal
 // @match        https://asko-russia.ru/*
 // @match        https://www.asko-russia.ru/*
@@ -18,15 +18,13 @@
 // @grant        GM_setClipboard
 // @run-at       document-idle
 // ==/UserScript==
-
 (function () {
 'use strict';
-const SCRIPT_VERSION = '1.4.4';
+const SCRIPT_VERSION = '1.6.2';
 const OFFICIAL_ORIGIN = 'https://ru.asko.com';
 const GM_FETCH_TIMEOUT = 20000;
 const OVERALL_TIMEOUT = 60000;
 const MAX_CANDIDATE_CHECKS = 6;
-
 const F = (id, ours, off) => ({ id, namesOurs: ours, namesOff: off || ours });
 const SPEC_FIELDS = [
 F('type', ['Тип', 'Тип товара'], ['Тип', 'Категория', 'Тип загрузки', 'Тип духовки']),
@@ -35,7 +33,8 @@ F('height', ['Высота, см', 'Высота'], ['Высота, мм', 'Вы
 F('depth', ['Глубина, см', 'Глубина'], ['Глубина, мм', 'Глубина, см', 'Глубина']),
 F('niche', ['Размеры ниши, см', 'Габариты ниши для встраивания (Ш х Г), см'], ['Размеры ниши, см']),
 F('mount', ['Особенности монтажа'], ['Тип установки варочной панели', 'Особенности монтажа']),
-F('collection', ['Серия', 'Дизайн-линия'], ['Дизайн-линия', 'Серия']),
+F('collection', ['Серия', 'Дизайн-линия', 'Серия/дизайн-линия'], ['Серия', 'Дизайн-линия', 'Коллекция']),
+F('install', ['Установка', 'Тип установки'], ['Установка', 'Тип установки', 'Способ установки']),
 F('color', ['Цвет'], ['Цвет', 'Цвет корпуса', 'Цвет прибора']),
 F('country', ['Страна производства', 'Страна'], ['Страна производства', 'Страна']),
 F('warranty', ['Гарантия', 'Гарантия, мес', 'Гарантийный срок'], ['Гарантия', 'Гарантийный срок']),
@@ -53,7 +52,7 @@ F('control_type', ['Тип управления', 'Управление', 'Эл�
 F('switches', ['Переключатели'], ['Панель управления', 'Переключатели']),
 F('display', ['Дисплей', 'Тип дисплея'], ['Дисплей', 'Тип дисплея']),
 F('timer', ['Таймер'], ['Таймер']),
-F('child_lock', ['Блокировка от детей', 'Защита от детей', 'Блокировка от детей (KidSafe™)'], ['Блокировка от детей', 'Защита от детей', 'Безопасность детей']),
+F('child_lock', ['Блокировка от детей', 'Защита от детей', 'Блокировка от детей (KidSafe™)'], ['Блокировка от детей', 'Защита от детей', 'Безопасность детей', 'Блокировка панели управления']),
 F('power_conn', ['Мощность подключения, Вт', 'Мощность подключения, кВт'], ['Мощность подключения']),
 F('energy_class', ['Класс энергопотребления'], ['Класс энергопотребления', 'Класс энергоэффективности']),
 F('noise', ['Уровень шума, дБ', 'Максимальный уровень шума, дБ', 'Уровень шума при стирке, дБ', 'Уровень шума при отжиме, дБ'], ['Уровень шума, дБ', 'Уровень шума, дБ(А)']),
@@ -140,7 +139,7 @@ F('dw_scs', ['Система самоочистки'], ['Система само
 F('dw_8steel', ['8 стальных элементов (8Steel™)', '8 стальных элементов'], ['8 стальных элементов']),
 F('dw_delay', ['Отложенный старт'], ['Отсрочка старта']),
 F('dw_door_open', ['Открывание двери'], ['Система сушки']),
-F('dw_leak', ['Защита от протечек (AquaSafe™)', 'Защита от протечек'], ['Защита от протечек AquaSafe™', 'Система защиты от протечек AquaSafe™']),
+F('dw_leak', ['Защита от протечек (AquaSafe™)', 'Защита от протечек'], ['Защита от протечек AquaSafe™', 'Система защиты от протечек AquaSafe™', 'Герметичное основание с защитой от протечек', 'Система Aqua safe']),
 F('dw_salt_ind', ['Индикатор наличия соли и ополаскивателя'], ['Индикация наличия ополаскивателя', 'Индикатор наличия соли']),
 F('dw_statuslight', ['Индикатор окончания цикла (StatusLight™)'], ['StatusLight', 'Индикатор состояния StatusLight™']),
 F('dw_antisiphon', ['Встроенный антисифон'], ['Встроенный антисифон']),
@@ -156,11 +155,11 @@ F('dw_complect', ['Комплектация'], ['Комплектация', 'П�
 F('capacity', ['Максимальная загрузка, кг', 'Загрузка белья, кг', 'Загрузка, кг', 'Вместимость комплектов'], ['Максимальная загрузка', 'Загрузка', 'Вместимость']),
 F('wm_programs_count', ['Количество программ', 'Количество программ сушки'], ['Количество программ', 'Количество стандартных программ']),
 F('wm_delay', ['Отложенный старт', 'Таймер отсрочки старта'], ['Отсрочка старта']),
-F('wm_spin', ['Скорость отжима, об/мин'], ['Скорость отжима']),
+F('wm_spin', ['Скорость отжима, об/мин'], ['Скорость отжима', 'Максимальная скорость отжима']),
 F('wm_drum_vol', ['Объем барабана, л', 'Объем, л'], ['Размер барабана', 'Объем барабана']),
 F('wm_drum_light', ['Подсветка барабана'], ['Освещение барабана Load Light™']),
 F('wm_door_diam', ['Диаметр люка, см'], ['Диаметр загрузочного проема']),
-F('wm_leak', ['Защита от протечек'], ['Система Aqua safe']),
+F('wm_leak', ['Защита от протечек', 'Защита от протечек (AquaSafe™)'], ['Герметичное основание с защитой от протечек', 'Система Aqua safe', 'Aqua stop — устройство, перекрывающее воду в случае протечек', 'Защита от протечек AquaSafe™', 'Защита от протечек']),
 F('wm_overflow', ['Защита от перелива'], ['Защита от перелива']),
 F('wm_balance', ['Контроль дисбаланса'], ['Контроль дисбаланса']),
 F('wm_drain', ['Система слива'], ['Система слива']),
@@ -171,149 +170,117 @@ F('wm_activedrum', ['Уникальная конструкция барабан�
 F('wm_dose', ['Помощник дозировки (DoseAssist)'], ['Dose assist']),
 F('wm_drum_mat', ['Материал барабана'], ['Барабан', 'Бак']),
 F('wm_motor', ['Мотор'], ['Мотор']),
-F('wm_temp_range', ['Температура воды'], ['Диапазон температур']),
-F('wm_water_connect', ['Подключение к воде'], ['Подключение к водопроводу']),
+F('wm_temp_range', ['Температура воды'], ['Диапазон температур', 'Температура воды']),
+F('wm_water_connect', ['Подключение к воде'], ['Подключение к водопроводу', 'Подключение к воде']),
 F('wm_stack', ['Возможность установки в колонну', 'Простая установка в колонну'], ['Простая установка сушильной машины на стиральную машину']),
 F('wm_heater', ['Мощность нагрева, кВт'], ['Мощность нагревателя']),
 F('wm_modes', ['Режимы стирки'], ['Режимы стирки']),
 F('wm_settings', ['Настройки'], ['Настройки']),
+F('wm_feet', ['Регулируемые ножки'], ['Регулируемые ножки']),
+F('wm_sensi', ['Адаптивная стирка (Sensi Save 2.0)', 'Адаптивная стирка'], ['Sensi Save 2.0 - регулировка уровня воды в зависимости от загрузки', 'Sensi Save 2.0']),
+F('wm_ads', ['Автоматическое дозирование моющих средств', 'Автодозирование'], ['Система автоматического дозирования моющих средств (ADS)', 'Система Auto Dose', 'Dose assist']),
+F('wm_individual', ['Индивидуальная Программа', 'Создание собственной программы'], ['Создание собственной программы']),
+F('wm_wifi', ['Подключение по Вай-Фай (ConnectLife)', 'Подключение по Wi-Fi', 'ConnectLife'], ['Wifi', 'ConnectLife.TRIR', 'Wi-Fi']),
 F('dm_type', ['Тип сушки'], ['Тип сушильной машины']),
 F('dm_door', ['Дверца'], ['Расположение дверных шарниров']),
 F('dm_condensate', ['Конденсат'], ['Конденсат', 'Объем резервуара для воды']),
 F('wm_load_type', ['Загрузка', 'Тип загрузки'], ['Тип загрузки'])
 ];
-
 const DIM_IDS = new Set(['width', 'height', 'depth', 'wm_door_diam']);
 const LONG_LIST_IDS = new Set(['wm_modes', 'wm_settings', 'dw_zones_boost', 'fridge_alarm_types', 'hood_light_list', 'hood_grease_list', 'dw_complect', 'oven_complect', 'dm_condensate']);
 const MM_NAME_RE = /мм|mm/i;
 const HOB_POWER_IDS = new Set(['burner_fl', 'burner_fr', 'burner_rl', 'burner_rr', 'burner_left']);
 const ZONE_SIZE_IDS = new Set(['zone_fl_cm', 'zone_fr_cm', 'zone_rl_cm', 'zone_rr_cm', 'zone_left_cm']);
 const POWER_CONN_IDS = new Set(['power_conn', 'wm_heater']);
-const PRESENCE_IDS = new Set(['fridge_bottle_shelf', 'fridge_humidity', 'fridge_feet', 'fridge_alarm', 'oven_rails', 'oven_cool_fan', 'oven_soft_door', 'oven_probe', 'dw_scs', 'oven_stirrer', 'fridge_adaptive', 'wm_stack', 'dw_antisiphon']);
-
+const PRESENCE_IDS = new Set(['fridge_bottle_shelf', 'fridge_humidity', 'fridge_feet', 'fridge_alarm', 'oven_rails', 'oven_cool_fan', 'oven_soft_door', 'oven_probe', 'dw_scs', 'oven_stirrer', 'fridge_adaptive', 'wm_stack', 'dw_antisiphon', 'wm_feet', 'wm_sensi', 'wm_ads', 'wm_individual', 'wm_wifi', 'child_lock']);
 const VALUE_ALIASES = {
 '*': { 'да': ['да', 'есть', 'yes', '+', 'вкл'], 'нет': ['нет', 'отсутствует', 'no', '—', '-', 'нет.'] },
-type: {
-'электрическая': ['электрическая', 'мультифункциональная', 'компактная духовка с функцией свч', 'hi-light', 'hilight'],
-'индукционная': ['индукционная', 'индукция'],
-'газовая': ['газовая', 'газ'],
-'встраиваемая': ['встраиваемая', 'полностью встраиваемая']
-},
-color: {
-'белый': ['белый', 'white', 'белое'],
-'черный': ['черный', 'чёрный', 'black', 'черное', 'чёрное', 'черное стекло', 'графит'],
-'серебристый': ['серебристый', 'inox', 'нержавеющая сталь', 'сталь', 'silver', 'титан']
-},
+type: { 'электрическая': ['электрическая', 'мультифункциональная', 'компактная духовка с функцией свч', 'hi-light', 'hilight'], 'индукционная': ['индукционная', 'индукция'], 'газовая': ['газовая', 'газ'], 'встраиваемая': ['встраиваемая', 'полностью встраиваемая'] },
+install: { 'отдельностоящая': ['отдельностоящая', 'отдельностоящий', 'отдельностоящий прибор', 'соло', 'freestanding'], 'встраиваемая': ['встраиваемая', 'полностью встраиваемая', 'встраиваемый прибор'] },
+color: { 'белый': ['белый', 'white', 'белое'], 'черный': ['черный', 'чёрный', 'black', 'черное', 'чёрное', 'черное стекло', 'графит', 'черный графит'], 'серебристый': ['серебристый', 'inox', 'нержавеющая сталь', 'сталь', 'silver', 'титан'] },
 country: { 'швеция': ['швеция', 'sweden'], 'словения': ['словения', 'slovenia'], 'сербия': ['сербия', 'serbia'], 'китай': ['китай', 'china'] },
-mount: {
-'над столешницей': ['над столешницей', 'внакладку'],
-'в один уровень со столешницей': ['в один уровень со столешницей', 'вровень со столешницей']
-},
-control_type: {
-'электронное': ['электронное', 'сенсорное', 'сенсорное управление', 'сенсор плавного контроля slidertouch', 'slidertouch', 'touch', 'по сенсору или по времени', 'сенсорные'],
-'механическое': ['механическое', 'поворотные', 'ручки', 'поворотные переключатели'],
-'кнопочное': ['кнопочное', 'кнопки', 'кнопочные']
-},
-switches: {
-'сенсорные': ['сенсорные', 'сенсорные (slider touch)', 'сенсор плавного контроля slidertouch', 'сенсорное управление', 'сенсорное', 'slidertouch'],
-'поворотные': ['поворотные', 'механическое', 'поворотные переключатели'],
-'кнопочные': ['кнопочные', 'кнопки', 'кнопочное']
-},
+mount: { 'над столешницей': ['над столешницей', 'внакладку'], 'в один уровень со столешницей': ['в один уровень со столешницей', 'вровень со столешницей'] },
+control_type: { 'электронное': ['электронное', 'сенсорное', 'сенсорное управление', 'сенсор плавного контроля slidertouch', 'slidertouch', 'touch', 'по сенсору или по времени', 'сенсорные'], 'механическое': ['механическое', 'поворотные', 'ручки', 'поворотные переключатели'], 'кнопочное': ['кнопочное', 'кнопки', 'кнопочные'] },
+switches: { 'сенсорные': ['сенсорные', 'сенсорные (slider touch)', 'сенсор плавного контроля slidertouch', 'сенсорное управление', 'сенсорное', 'slidertouch'], 'поворотные': ['поворотные', 'механическое', 'поворотные переключатели'], 'кнопочные': ['кнопочные', 'кнопки', 'кнопочное'] },
 ignition: { 'да': ['да', 'есть', 'автоматический электроподжиг варочной поверхности', 'автоматический электроподжиг', 'электроподжиг'] },
 hood_light_type: { 'светодиодное': ['светодиодное', 'led', 'светодиодное освещение'] },
-child_lock: { 'да': ['да', 'есть', 'электронная блокировка дверцы', 'блокировка панели управления kidsafe', 'блокировка панели управления kidsafe™', 'блокировка панели управления'] },
+child_lock: { 'да': ['да', 'есть', 'электронная блокировка дверцы', 'блокировка панели управления kidsafe', 'блокировка панели управления'] },
 dw_salt_ind: { 'да': ['да', 'есть', 'сообщение на дисплее'] },
 fridge_defrost: { 'автоматическая': ['автоматическая', 'no frost в холодильном отделении', 'в холодильном отделении'] },
-dw_door_open: { 'автоматическое': ['автоматическое', 'auto door open drying', 'auto door open drying™'] },
+dw_door_open: { 'автоматическое': ['автоматическое', 'auto door open drying'] },
 dm_type: { 'тепловой насос': ['тепловой насос'] },
-collection: { 'classic': ['classic', 'классика (classic)', 'классика'], 'essence': ['essence', 'эссенция (essence)', 'эссенция'], 'logic': ['logic', 'лоджик (logic)', 'лоджик'] },
+collection: { 'classic': ['classic', 'классика (classic)', 'классика'], 'essence': ['essence', 'эссенция (essence)', 'эссенция'], 'logic': ['logic', 'лоджик (logic)', 'лоджик'], 'style+': ['style+', 'style plus', 'стайл+'], 'style': ['style', 'стайл'], 'craft': ['craft', 'крафт'], 'elements': ['elements', 'элементс'] },
 display: { 'tft': ['tft', 'цветной (tft)', 'tft дисплей с сенсорными кнопками'], 'lcd': ['lcd', 'жк-дисплей', 'жк', 'светодиодный с иконками (icon led)'] }
 };
-
-function normName(s) { return String(s || '').replace(/[«»"']/g, '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').replace(/ё/g, 'е').trim().toLowerCase(); }
-function stripDecor(s) { return String(s || '').replace(/[«»"']/g, '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim(); }
+function normName(s) { return String(s || '').replace(/[™®]/g, '').replace(/[«»"']/g, '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').replace(/ё/g, 'е').trim().toLowerCase(); }
+function stripDecor(s) { return String(s || '').replace(/[™®]/g, '').replace(/[«»"']/g, '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim(); }
+function uniDash(s) { return normName(s).replace(/[–—−]/g, '-').replace(/°c|°/g, '').replace(/\s+/g, ''); }
 function parseFlexibleNumber(s) { const m = String(s || '').replace(',', '.').match(/-?\d+(?:\.\d+)?/); return m ? Number(m[0]) : null; }
 function parseAllNumbers(s) { const m = String(s || '').replace(/,/g, '.').match(/\d+(?:\.\d+)?/g); return m ? m.map(Number) : []; }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-
 function textOf(el) {
 if (!el) return '';
 const c = el.cloneNode(true);
-c.querySelectorAll('.glossary-tooltip,.k-tooltip,script,style,svg').forEach(n => n.remove());
+c.querySelectorAll('.glossary-tooltip,.k-tooltip,script,style,svg,.ak-inline').forEach(n => n.remove());
 return c.textContent.replace(/\s+/g, ' ').trim();
 }
-
 function getByNames(map, names) {
 for (const n of names) {
 if (map[n] != null && map[n] !== '') return map[n];
 const hit = Object.keys(map).find(k => normName(k) === normName(n));
 if (hit) return map[hit];
 }
+for (const n of names) {
+const nn = normName(n);
+if (nn.length < 6) continue;
+const hit = Object.keys(map).find(k => { const kn = normName(k); if (kn === nn) return false; return (kn.startsWith(nn) || nn.startsWith(kn)) && Math.min(kn.length, nn.length) >= 6; });
+if (hit && map[hit] != null && map[hit] !== '') return map[hit];
+}
 return null;
 }
-
-function findFieldByName(name) {
-return SPEC_FIELDS.find(f => f.namesOurs.concat(f.namesOff).some(n => normName(n) === normName(name)));
-}
-
+function findFieldByName(name) { return SPEC_FIELDS.find(f => f.namesOurs.concat(f.namesOff).some(n => normName(n) === normName(name))); }
 function isYesValue(s) { return /^(да|есть|yes|\+|включено)(\s*,|\s|$)/i.test(String(s || '').trim()); }
 function isNoValue(s) { return /^(нет|отсутствует|no|—|-)(\s*,|\s|$)/i.test(String(s || '').trim()); }
-
 function normValue(raw, fieldId) {
 const vn = normName(stripDecor(raw)).replace(/\s*\/\s*/g, '/');
 for (const dict of [VALUE_ALIASES[fieldId] || {}, VALUE_ALIASES['*'] || {}]) {
-for (const [canon, list] of Object.entries(dict)) {
-if (list.some(x => normName(x).replace(/\s*\/\s*/g, '/') === vn)) return canon;
-}
+for (const [canon, list] of Object.entries(dict)) { if (list.some(x => normName(x).replace(/\s*\/\s*/g, '/') === vn)) return canon; }
 }
 return vn.replace(/\bесть\b/g, 'да').replace(/\s+/g, ' ').trim();
-}
-
-function looksMm(name, raw) {
-return MM_NAME_RE.test(name || '') || MM_NAME_RE.test(raw || '') || parseAllNumbers(raw).some(n => n >= 200);
 }
 function toCm(raw, name) {
 const nums = parseAllNumbers(raw);
 if (!nums.length) return null;
-const mm = looksMm(name, raw) && nums.some(n => n >= 80);
-return nums.map(n => mm ? Math.round(n) / 10 : n);
+let mm = null;
+if (/мм|mm/i.test(raw)) mm = true;
+else if (/см|cm/i.test(raw)) mm = false;
+else if (MM_NAME_RE.test(name || '')) mm = true;
+else if (/см|cm/i.test(name || '')) mm = false;
+else mm = nums.some(n => n >= 200);
+return nums.map(n => mm ? n / 10 : n);
 }
-function dimsEqual(a, an, b, bn) {
-const pa = toCm(a, an), pb = toCm(b, bn);
+function dimsEqual(a, an, b) {
+const pa = toCm(a, an), pb = toCm(b, null);
 if (!pa || !pb || !pa.length || pa.length !== pb.length) return false;
 return pa.every((n, i) => Math.abs(n - pb[i]) < 0.051);
 }
-function formatCm(raw, name) {
-const parts = toCm(raw, name);
-if (!parts) return String(raw || '');
-return parts.map(n => String(n)).join(' х ');
-}
+function formatCm(raw, name) { const parts = toCm(raw, name); if (!parts) return String(raw || ''); return parts.map(n => String(n)).join(' х '); }
 function setEqualTol(A, B, tol) {
 if (!A.length || A.length !== B.length) return false;
 const used = B.map(() => false);
-return A.every(a => {
-const i = B.findIndex((b, j) => !used[j] && Math.abs(a - b) < tol);
-if (i < 0) return false; used[i] = true; return true;
-});
+return A.every(a => { const i = B.findIndex((b, j) => !used[j] && Math.abs(a - b) < tol); if (i < 0) return false; used[i] = true; return true; });
 }
 function nicheSetEqual(a, b) {
 const pa = parseAllNumbers(a);
 const pb = parseAllNumbers(b).map(n => n >= 200 ? n / 10 : n);
 if (!pa.length || !pb.length) return null;
 if (pa.length === pb.length) return setEqualTol(pa, pb, 0.31);
-const longer = pa.length > pb.length ? pa : pb;
-const shorter = pa.length > pb.length ? pb : pa;
-if (longer.length === shorter.length + 1) {
-for (let i = 0; i < longer.length; i++) {
-const cut = longer.slice(0, i).concat(longer.slice(i + 1));
-if (setEqualTol(cut, shorter, 0.31)) return true;
-}
-}
+const longer = pa.length > pb.length ? pa : pb, shorter = pa.length > pb.length ? pb : pa;
+if (longer.length === shorter.length + 1) { for (let i = 0; i < longer.length; i++) { if (setEqualTol(longer.slice(0, i).concat(longer.slice(i + 1)), shorter, 0.31)) return true; } }
 return false;
 }
 function unitMm(raw, name) {
-const s = String(raw || '');
-const n = parseFlexibleNumber(s);
+const s = String(raw || ''); const n = parseFlexibleNumber(s);
 if (n == null) return null;
 if (/мм|mm/i.test(s)) return n;
 if (/см|cm/i.test(s)) return n * 10;
@@ -323,11 +290,10 @@ if (/см|cm/i.test(name || '')) return n * 10;
 if (/\bм\b/i.test(name || '')) return n * 1000;
 return n >= 500 ? n : (n >= 20 ? n * 10 : n * 1000);
 }
-
+/* разбивка длинных списков: «/», «;», переносы и «.,» (склейка режимов у нас) */
 function splitLongList(text) {
 const s = String(text || '').replace(/<li[^>]*>/gi, '\n• ').replace(/<\/li>/gi, '').replace(/<\/?ul[^>]*>/gi, '').replace(/<br\s*\/?>/gi, '\n');
-const parts = s.split(/\s*(?:\n|\/|;)\s*/).map(p => p.replace(/^[\s•\-\–\—\*]+/, '').replace(/\s+/g, ' ').trim()).filter(p => p.length >= 2);
-return parts;
+return s.split(/\s*(?:\n|\/|;|\.\s*,)\s*/).map(p => p.replace(/^[\s•\-\–\—\*]+/, '').replace(/[\s.,]+$/, '').replace(/\s+/g, ' ').trim()).filter(p => p.length >= 2);
 }
 function extractItemTitle(item) {
 const s = String(item || '');
@@ -335,48 +301,74 @@ const m = s.match(/^([^:;\.\–\—]{2,60}?)(?:\s*[:;]\s*|\s+[-–—]\s+|$)/);
 if (m && m[1] && m[1].length >= 2) return normName(m[1]);
 return normName(s);
 }
+function stemWord(w) {
+return normName(w).split(/\s+/)[0].replace(/(режим|программа|стирка|сушка)$/, '').replace(/(ый|ий|ой|ая|яя|ое|ее|ье|ь|й)$/, '');
+}
 function titlesSimilar(a, b) {
 if (!a || !b) return false;
 if (a === b) return true;
 const minL = Math.min(a.length, b.length);
 if (minL < 3) return false;
 if (a.includes(b) || b.includes(a)) return true;
-const short = a.length < b.length ? a : b;
-const long = a.length < b.length ? b : a;
+const short = a.length < b.length ? a : b, long = a.length < b.length ? b : a;
 if (short.length >= 3 && long.startsWith(short.replace(/ый|ая|ое|ой|режим|режима|режиму$/g, ''))) return true;
+const wa = a.split(/\s+/).length, wb = b.split(/\s+/).length;
+if (wa === 1 || wb === 1) {
+const sa = stemWord(a), sb = stemWord(b);
+if (sa.length >= 3 && sb.length >= 3 && (sa.startsWith(sb) || sb.startsWith(sa))) return true;
+}
 return false;
 }
 function compareLongLists(a, b) {
-const A = splitLongList(a);
-const B = splitLongList(b);
+const A = splitLongList(a), B = splitLongList(b);
 if (!A.length && !B.length) return { status: null, items: { ours: [], off: [] } };
 const Aitems = A.map(t => ({ text: t, title: extractItemTitle(t), ok: false }));
 const Bitems = B.map(t => ({ text: t, title: extractItemTitle(t), ok: false }));
-Aitems.forEach(ai => {
-const j = Bitems.findIndex(bj => !bj.ok && titlesSimilar(ai.title, bj.title));
-if (j >= 0) { ai.ok = true; Bitems[j].ok = true; }
-});
-const uO = Aitems.filter(m => !m.ok).length;
-const uF = Bitems.filter(m => !m.ok).length;
+Aitems.forEach(ai => { const j = Bitems.findIndex(bj => !bj.ok && titlesSimilar(ai.title, bj.title)); if (j >= 0) { ai.ok = true; Bitems[j].ok = true; } });
+const uO = Aitems.filter(m => !m.ok).length, uF = Bitems.filter(m => !m.ok).length;
 let status;
 if (uO === 0 && uF === 0) status = 'ok';
 else if (Aitems.length - uO > 0) status = 'partial';
 else status = 'diff';
 return { status, items: { ours: Aitems, off: Bitems } };
 }
-
 function valuesEqual(a, b, field) {
 if (a == null || b == null || a === '' || b === '') return null;
 if (isYesValue(a) && isYesValue(b)) return true;
 if (isNoValue(a) && isNoValue(b)) return true;
 if (isYesValue(a) && isNoValue(b)) return false;
 if (isNoValue(a) && isYesValue(b)) return false;
-if (field && LONG_LIST_IDS.has(field.id)) {
-const r = compareLongLists(a, b);
-return r.status === 'ok';
+if (field && field.id === 'wm_quattro') {
+const pa = !isNoValue(a) && String(a).trim() !== '';
+const pb = !isNoValue(b) && String(b).trim() !== '';
+return pa === pb;
 }
+if (field && field.id === 'wm_motor') {
+const cls = s => { const t = normName(s); if (/бесщеточ|brushless|инвертор|inverter/.test(t)) return 'inv'; if (/коллектор/.test(t)) return 'coll'; return t; };
+return cls(a) === cls(b);
+}
+if (field && field.id === 'wm_water_connect') {
+const tok = s => { const t = normName(s); return [/холод|cold/.test(t), /горяч|hot/.test(t)]; };
+const A = tok(a), B = tok(b);
+return A[0] === B[0] && A[1] === B[1];
+}
+if (field && field.id === 'wm_drain') { const p = s => /насос|pump/.test(normName(s)); if (p(a) && p(b)) return true; }
+if (field && field.id === 'wm_temp_range') {
+if (uniDash(a) === uniDash(b)) return true;
+const pa = parseAllNumbers(a), pb = parseAllNumbers(b);
+if (pa.length && pb.length && pa[pa.length - 1] === pb[pb.length - 1]) return true;
+}
+if (field && field.id === 'collection') {
+const canon = s => { const n = normName(s); for (const [c, list] of Object.entries(VALUE_ALIASES.collection || {})) { if (list.some(x => n.includes(normName(x)))) return c; } return n; };
+const ca = canon(a), cb = canon(b);
+if (ca === cb) return true;
+const da = (String(a).match(/\d+/) || [''])[0], db = (String(b).match(/\d+/) || [''])[0];
+if (da && db) return da === db;
+return false;
+}
+if (field && LONG_LIST_IDS.has(field.id)) { const r = compareLongLists(a, b); return r.status === 'ok'; }
 if (field && field.id === 'niche') return nicheSetEqual(a, b);
-if (field && DIM_IDS.has(field.id)) return dimsEqual(a, field.namesOurs[0], b, field.namesOff[0]);
+if (field && DIM_IDS.has(field.id)) return dimsEqual(a, field.namesOurs[0], b);
 if (field && POWER_CONN_IDS.has(field.id)) {
 const na = parseFlexibleNumber(a), nb = parseFlexibleNumber(b);
 if (na == null || nb == null) return null;
@@ -386,22 +378,14 @@ if (nb < 100 && na >= 100) return Math.abs(na - nb * 1000) < Math.max(2, na * 0.
 }
 return Math.abs(na - nb) < 0.051;
 }
-if (field && field.id === 'cord') {
-const ma = unitMm(a, field.namesOurs[0]), mb = unitMm(b, b);
-if (ma == null || mb == null) return null;
-return Math.abs(ma - mb) < 11;
-}
+if (field && field.id === 'cord') { const ma = unitMm(a, field.namesOurs[0]), mb = unitMm(b, b); if (ma == null || mb == null) return null; return Math.abs(ma - mb) < 11; }
 if (field && field.id === 'dw_hoses') {
 const ma = String(a).split('/').map(x => unitMm(x, field.namesOurs[0])).filter(x => x != null);
 const mb = String(b).split('/').map(x => unitMm(x, b)).filter(x => x != null);
 if (!ma.length || !mb.length || ma.length !== mb.length) return null;
 return ma.every((n, i) => Math.abs(n - mb[i]) < 11);
 }
-if (field && (field.id === 'wm_delay' || field.id === 'dw_delay')) {
-const pa = parseAllNumbers(a), pb = parseAllNumbers(b);
-if (!pa.length || !pb.length) return null;
-return pa[pa.length - 1] === pb[pb.length - 1];
-}
+if (field && (field.id === 'wm_delay' || field.id === 'dw_delay')) { const pa = parseAllNumbers(a), pb = parseAllNumbers(b); if (!pa.length || !pb.length) return null; return pa[pa.length - 1] === pb[pb.length - 1]; }
 if (field && field.id === 'fridge_climate') {
 const ta = [...new Set((String(a).match(/\b(SN|ST|N|T)\b/g) || []).map(s => s.toUpperCase()))].sort();
 const tb = [...new Set((String(b).match(/\b(SN|ST|N|T)\b/g) || []).map(s => s.toUpperCase()))].sort();
@@ -420,11 +404,7 @@ const items = String(a).split(/[,;\n]+/).map(s => norm(s).trim()).filter(Boolean
 return items.length ? items.every(it => nb.includes(it)) : null;
 }
 if (field && field.id === 'fridge_fresh') return (isNoValue(a) === isNoValue(b));
-if (field && field.id === 'dm_door') {
-const aRev = /перенавеш/.test(String(a));
-const bRev = /\/|влево|вправо/.test(String(b));
-return aRev && bRev;
-}
+if (field && field.id === 'dm_door') { const aRev = /перенавеш/.test(String(a)); const bRev = /\/|влево|вправо/.test(String(b)); return aRev && bRev; }
 if (field && field.id === 'fridge_hinge') {
 if (/\/|влево|вправо/.test(String(b))) return isYesValue(a) || /справа|слева|перенавеш/.test(String(a));
 return normValue(a, field.id) === normValue(b, field.id);
@@ -434,9 +414,7 @@ const halA = /галоген/.test(String(a)), halB = /галоген/.test(Stri
 const dblA = /двусторон|двойн/.test(String(a)), dblB = /двусторон|двойн/.test(String(b));
 return halA === halB && dblA === dblB;
 }
-if (field && field.id === 'wm_steelseal') {
-return /steel seal|стальн.*уплотн|металлич.*уплотн/i.test(String(a)) === /steel seal|стальн.*уплотн/i.test(String(b));
-}
+if (field && field.id === 'wm_steelseal') return /steel seal|стальн.*уплотн|металлич.*уплотн/i.test(String(a)) === /steel seal|стальн.*уплотн/i.test(String(b));
 if (field && HOB_POWER_IDS.has(field.id)) {
 const pa = String(a).split('/').map(x => parseFlexibleNumber(x)).filter(x => x != null);
 const pb = String(b).split('/').map(x => parseFlexibleNumber(x)).filter(x => x != null);
@@ -461,53 +439,32 @@ return null;
 }
 if (field && field.id === 'wok') return /wok|вок/i.test(String(a)) === /wok|вок/i.test(String(b));
 if (field && field.id === 'mount') {
-const normM = s => String(s).toLowerCase().replace(/ё/g, 'е').split(/[,\/;\n]+/).map(x => {
-x = x.trim();
-if (/внакладку|над столешницей/.test(x)) return 'над';
-if (/вровень|в один уровень/.test(x)) return 'уровень';
-return x;
-}).filter(Boolean).sort();
+const normM = s => String(s).toLowerCase().replace(/ё/g, 'е').split(/[,\/;\n]+/).map(x => { x = x.trim(); if (/внакладку|над столешницей/.test(x)) return 'над'; if (/вровень|в один уровень/.test(x)) return 'уровень'; return x; }).filter(Boolean).sort();
 const ma = normM(a), mb = normM(b);
 return ma.length && mb.length && ma.join(',') === mb.join(',');
 }
 if (field && field.id === 'material') {
-const normMat = s => String(s || '').toLowerCase().replace(/ё/g, 'е')
-.replace(/нерж\.?\s*сталь|нержавейк[аи]|нержавеющ[а-яё]*|inox/g, 'нержавеющая сталь')
-.replace(/\s+и\s+/g, ', ').replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+const normMat = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/нерж\.?\s*сталь|нержавейк[аи]|нержавеющ[а-яё]*|inox/g, 'нержавеющая сталь').replace(/\s+и\s+/g, ', ').replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
 const a1 = normMat(a), b1 = normMat(b);
 if (a1 && b1 && (a1 === b1 || a1.replace(/\s/g, '') === b1.replace(/\s/g, ''))) return true;
 if (a1 && b1 && (a1.includes(b1) || b1.includes(a1)) && Math.min(a1.length, b1.length) >= 4) return true;
 }
-if (field && field.id === 'inverter') {
-const ob = /инвертор|inverter/i.test(String(b)) || isYesValue(b);
-if (isYesValue(a) || /инвертор|inverter/i.test(String(a))) return ob;
-}
 if (field && PRESENCE_IDS.has(field.id)) return isNoValue(a) === isNoValue(b);
-
 const na = normValue(a, field && field.id), nb = normValue(b, field && field.id);
 if (na === nb || na.replace(/\s/g, '') === nb.replace(/\s/g, '')) return true;
+if (uniDash(a) === uniDash(b)) return true;
 const fa = parseFlexibleNumber(na), fb = parseFlexibleNumber(nb);
 if (fa != null && fb != null && Math.abs(fa - fb) < 0.051 && String(na).length < 24 && String(nb).length < 24) return true;
 if ((na.includes(nb) || nb.includes(na)) && Math.min(na.length, nb.length) >= 3) return true;
 return false;
 }
-
 function formatOfficialDisplay(field, offRaw, offName) {
 if (offRaw == null || offRaw === '') return { display: '', notes: [] };
-const notes = [];
-let display = String(offRaw);
-if (field && ZONE_SIZE_IDS.has(field.id)) {
-display = parseAllNumbers(offRaw).map(n => n >= 100 ? n / 10 : n).join(' / ') + ' см';
-notes.push('на оф. в мм → см');
+const notes = []; let display = String(offRaw);
+if (field && ZONE_SIZE_IDS.has(field.id)) { display = parseAllNumbers(offRaw).map(n => n >= 100 ? n / 10 : n).join(' / ') + ' см'; notes.push('на оф. в мм → см'); return { display, notes }; }
+if (field && DIM_IDS.has(field.id)) { display = formatCm(offRaw, offName || ''); if (/\d{3,}/.test(String(offRaw)) && !/см|cm/i.test(String(offRaw))) notes.push('на оф. в мм → см: ' + display); }
 return { display, notes };
 }
-if (field && DIM_IDS.has(field.id)) {
-display = formatCm(offRaw, offName || field.namesOff[0]);
-if (MM_NAME_RE.test(offName || '') || /\d{3,}/.test(String(offRaw))) notes.push('на оф. в мм → см: ' + display);
-}
-return { display, notes };
-}
-
 function extractModelText(text) {
 const s = String(text || '').replace(/https?:\/\/[^\s]+/gi, ' ');
 const m = s.match(/\b([A-Z]{1,3}\d{2,5}[A-Z]{0,3}\d{0,4}[A-Z]{0,2})\b/i);
@@ -523,12 +480,8 @@ const urlMatch = String(location.pathname || '').match(/asko-([a-z0-9]+)\.html/i
 if (urlMatch) { const c = urlMatch[1].toUpperCase(); if (/[A-Z].*\d/.test(c)) return c; }
 return '';
 }
-function modelCore(model) {
-const m = String(model || '').toUpperCase().match(/([A-Z]{1,5}\d{2,6})/);
-return m ? m[1] : '';
-}
+function modelCore(model) { const m = String(model || '').toUpperCase().match(/([A-Z]{1,5}\d{2,6})/); return m ? m[1] : ''; }
 function normModelKey(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, ''); }
-
 function parseOursDocument(doc) {
 const map = {};
 doc.querySelectorAll('.characteristics__row, .spec-row, .product-specs li, .props__item, tr').forEach(row => {
@@ -544,12 +497,10 @@ if (name && map[name] == null) map[name] = val;
 });
 return map;
 }
-
 const CMP_ROW_SEL = '.compare-table-block__row.js-compare-row, .compare-table__row, .compare-row';
 const CMP_NAME_SEL = '.js-compare-cell-title, .compare-table__name, .compare-cell--title, th';
 const CMP_CELL_SEL = '.js-compare-cell:not(.js-compare-cell-title), .compare-table__value, .compare-cell--value, td:not(:first-child)';
 const CMP_CARD_SEL = '.comparison-card.comparison__items-card, .comparison-card, .compare-item, .compare-table__col';
-
 function parseOursCompare() {
 const products = [...document.querySelectorAll(CMP_CARD_SEL)].map(card => {
 const a = card.querySelector('a[href*="/catalog/"]') || card.querySelector('a');
@@ -561,22 +512,14 @@ const specs = products.map(() => ({}));
 document.querySelectorAll(CMP_ROW_SEL).forEach(row => {
 const name = textOf(row.querySelector(CMP_NAME_SEL));
 if (!name) return;
-[...row.querySelectorAll(CMP_CELL_SEL)].forEach((cell, i) => {
-if (specs[i]) specs[i][name] = textOf(cell);
-});
+[...row.querySelectorAll(CMP_CELL_SEL)].forEach((cell, i) => { if (specs[i]) specs[i][name] = textOf(cell); });
 });
 return products.map((p, i) => Object.assign({ specs: specs[i] || {} }, p));
 }
-
 async function waitCompareItems() {
-for (let i = 0; i < 12; i++) {
-const items = parseOursCompare();
-if (items.length) return items;
-await sleep(700);
-}
+for (let i = 0; i < 12; i++) { const items = parseOursCompare(); if (items.length) return items; await sleep(700); }
 return parseOursCompare();
 }
-
 function gmFetch(url, ms) {
 const wait = ms || GM_FETCH_TIMEOUT;
 return new Promise((resolve, reject) => {
@@ -584,45 +527,29 @@ if (!url || typeof url !== 'string') { reject(new Error('пустой URL')); re
 let done = false;
 const finish = (fn, v) => { if (done) return; done = true; fn(v); };
 try {
-GM_xmlhttpRequest({
-method: 'GET', url, timeout: wait,
-headers: { 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Referer': OFFICIAL_ORIGIN + '/' },
-onload: r => finish(resolve, r),
-onerror: e => finish(reject, e || new Error('net')),
-ontimeout: () => finish(reject, new Error('timeout'))
-});
+GM_xmlhttpRequest({ method: 'GET', url, timeout: wait, headers: { 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Referer': OFFICIAL_ORIGIN + '/' },
+onload: r => finish(resolve, r), onerror: e => finish(reject, e || new Error('net')), ontimeout: () => finish(reject, new Error('timeout')) });
 } catch (e) { finish(reject, e); }
 setTimeout(() => finish(reject, new Error('timeout')), wait + 800);
 });
 }
-
 async function fetchWithRetry(url, tries, ms) {
 let lastErr = null;
 for (let i = 0; i < (tries || 2); i++) {
-try {
-const r = await gmFetch(url, ms);
-if (r && (r.status === 200 || r.status === 0) && (r.responseText || '').length > 500) return r;
-lastErr = new Error('http ' + (r && r.status));
-} catch (e) { lastErr = e; }
+try { const r = await gmFetch(url, ms); if (r && (r.status === 200 || r.status === 0) && (r.responseText || '').length > 500) return r; lastErr = new Error('http ' + (r && r.status)); }
+catch (e) { lastErr = e; }
 await sleep(900);
 }
 throw lastErr || new Error('fetch failed');
 }
-
 function enrichOfficial(map) {
 const entries = Object.entries(map);
 const renames = [
-[/super cool/i, 'Super Cool'],
-[/адаптивный контроль температуры/i, 'Адаптивный контроль температуры'],
-[/statuslight/i, 'StatusLight'],
-[/8 steel/i, '8 стальных элементов'],
-[/^барабан active drum/i, 'Active Drum'],
-[/защита от протечек aquasafe/i, 'Защита от протечек (AquaSafe™)']
+[/super cool/i, 'Super Cool'], [/адаптивный контроль температуры/i, 'Адаптивный контроль температуры'],
+[/statuslight/i, 'StatusLight'], [/8 steel/i, '8 стальных элементов'],
+[/^барабан active drum/i, 'Active Drum'], [/защита от протечек aquasafe/i, 'Защита от протечек (AquaSafe™)']
 ];
-renames.forEach(([re, nk]) => {
-const orig = entries.find(([k, v]) => re.test(k) && String(v).length <= 40);
-if (orig && map[nk] == null) map[nk] = orig[1];
-});
+renames.forEach(([re, nk]) => { const orig = entries.find(([k, v]) => re.test(k) && String(v).length <= 40); if (orig && map[nk] == null) map[nk] = orig[1]; });
 const zoneEntries = entries.filter(([k]) => /зоны|zone/i.test(k));
 if (!getByNames(map, ['Тип'])) {
 const types = zoneEntries.filter(([k]) => /тип|type/i.test(k)).map(([_, v]) => String(v).toLowerCase()).join(' ');
@@ -649,15 +576,10 @@ else if (/размер|size|Ø|мм\)/.test(kl)) size = String(v);
 else if (/максимальная|^2\.|boost/.test(kl) && /мощность|power/.test(kl)) boost = parseFlexibleNumber(v);
 else if (/мощность|power/.test(kl) && !/подключени/.test(kl)) nom = parseFlexibleNumber(v);
 });
-if (type) {
-if (/bridge|мост/i.test(type)) bridgeAny = true;
-if (/вок|wok/i.test(type)) wokAny = true;
-if (/двухконтур|double/i.test(type)) expandCount++;
-}
+if (type) { if (/bridge|мост/i.test(type)) bridgeAny = true; if (/вок|wok/i.test(type)) wokAny = true; if (/двухконтур|double/i.test(type)) expandCount++; }
 const kw = n => String(Math.round((n / 1000) * 100) / 100);
 if (nom != null) {
-totalAny = true;
-totalW += (boost != null ? boost : nom);
+totalAny = true; totalW += (boost != null ? boost : nom);
 if (boost != null) boostAny = true;
 const val = kw(nom) + (boost != null ? ' / ' + kw(boost) : '');
 if (map[p.canon + ', кВт'] == null) map[p.canon + ', кВт'] = val;
@@ -679,27 +601,35 @@ if (w != null) parts.push(w);
 if (d != null) parts.push(d);
 if (parts.length >= 2) map['Размеры ниши, см'] = parts.join(' x ');
 }
-const hIn = getByNames(map, ['Длина заливного шланга']);
-const hOut = getByNames(map, ['Длина сливного шланга']);
-if (hIn && hOut && map['Длина заливного / сливного шланга, см'] == null) {
-map['Длина заливного / сливного шланга, см'] = parseFlexibleNumber(hIn) + ' / ' + parseFlexibleNumber(hOut);
-}
+const hIn = getByNames(map, ['Длина заливного шланга']), hOut = getByNames(map, ['Длина сливного шланга']);
+if (hIn && hOut && map['Длина заливного / сливного шланга, см'] == null) map['Длина заливного / сливного шланга, см'] = parseFlexibleNumber(hIn) + ' / ' + parseFlexibleNumber(hOut);
 const inst = getByNames(map, ['Установка']);
 if (inst && /антисифон/.test(String(inst)) && map['Встроенный антисифон'] == null) map['Встроенный антисифон'] = 'да';
 return map;
 }
-
+function enrichFromHeader(doc, map) {
+const lis = Array.from(doc.querySelectorAll('li.product__advertisement-text, li.product__text')).map(li => textOf(li)).filter(Boolean);
+let design = null, seriesNum = null;
+lis.forEach(t => {
+if (!design && !/:/.test(t) && !/pro ?wash/i.test(t) && !/^серия\s*\d/i.test(t)) design = t;
+const sm = t.match(/^Серия\s*(\d+[A-Za-z]?)\b/i);
+if (sm && !seriesNum) seriesNum = sm[1];
+if (map['Установка'] == null) { const m = t.match(/^Установка\s*:\s*(.+)$/i); if (m) map['Установка'] = m[1].trim(); }
+if (map['Максимальная загрузка'] == null) { const m = t.match(/^Максимальная загрузка\s*:\s*(.+)$/i); if (m) map['Максимальная загрузка'] = m[1].trim(); }
+if (map['Количество программ'] == null) { const m = t.match(/^Количество программ\s*:\s*(\d+)/i); if (m) map['Количество программ'] = m[1]; }
+if (map['Скорость отжима'] == null) { const m = t.match(/^(\d{3,4})\s*об/i); if (m) map['Скорость отжима'] = m[1] + ' об./мин.'; }
+});
+if (design) { if (map['Серия'] == null) map['Серия'] = design; if (map['Дизайн-линия'] == null) map['Дизайн-линия'] = design; }
+if (seriesNum && map['Серия (номер)'] == null) map['Серия (номер)'] = 'Серия ' + seriesNum;
+return map;
+}
 function parseOfficialHtml(html) {
 const doc = new DOMParser().parseFromString(html, 'text/html');
 const map = {};
 doc.querySelectorAll('.accordeon__item').forEach(item => {
 const titleEl = item.querySelector('.accordeon__item-title');
 const textEl = item.querySelector('.accordeon__item-text');
-if (titleEl && textEl) {
-const name = textOf(titleEl).trim();
-const val = textOf(textEl).trim();
-if (name && val && map[name] == null) map[name] = val;
-}
+if (titleEl && textEl) { const name = textOf(titleEl).trim(), val = textOf(textEl).trim(); if (name && val && map[name] == null) map[name] = val; }
 });
 doc.querySelectorAll('script[type="application/ld+json"]').forEach(sc => {
 try {
@@ -707,10 +637,7 @@ const walk = o => {
 if (Array.isArray(o)) { o.forEach(walk); return; }
 if (o && typeof o === 'object') {
 if (o.additionalProperty) walk(o.additionalProperty);
-if (typeof o.name === 'string' && o.value != null && typeof o.value !== 'object') {
-const n = o.name.trim();
-if (n && map[n] == null) map[n] = String(o.value);
-}
+if (typeof o.name === 'string' && o.value != null && typeof o.value !== 'object') { const n = o.name.trim(); if (n && map[n] == null) map[n] = String(o.value); }
 Object.values(o).forEach(walk);
 }
 };
@@ -718,18 +645,13 @@ walk(JSON.parse(sc.textContent || 'null'));
 } catch (e) {}
 });
 enrichOfficial(map);
+enrichFromHeader(doc, map);
 const title = textOf(doc.querySelector('h1')) || doc.title || '';
 return { specs: map, title };
 }
-
-function quickTitle(html) {
-const m = String(html || '').match(/<title[^>]*>([^<]*)<\/title>/i);
-return m ? m[1].trim() : '';
-}
-
+function quickTitle(html) { const m = String(html || '').match(/<title[^>]*>([^<]*)<\/title>/i); return m ? m[1].trim() : ''; }
 function findProductLinks(doc, model) {
-const wanted = normModelKey(model);
-const wantCore = modelCore(model);
+const wanted = normModelKey(model), wantCore = modelCore(model);
 const exact = [], loose = [];
 doc.querySelectorAll('a[href]').forEach(a => {
 try {
@@ -747,47 +669,30 @@ else if (wantCore && modelCore(m) === wantCore) loose.push(abs);
 });
 return { links: [...new Set(exact)].concat([...new Set(loose)]), exactCount: new Set(exact).size, looseCount: new Set(loose).size };
 }
-
 function numericProductLinks(doc) {
 const out = [];
 doc.querySelectorAll('a[href]').forEach(a => {
-try {
-const href = a.getAttribute('href');
-if (href && /\/(laundry|kitchen|dishcare|accessories|professional)\/.*\/\d+\/?$/i.test(href)) {
-out.push(href.startsWith('http') ? href : OFFICIAL_ORIGIN + href);
-}
-} catch (e) {}
+try { const href = a.getAttribute('href'); if (href && /\/(laundry|kitchen|dishcare|accessories|professional)\/.*\/\d+\/?$/i.test(href)) out.push(href.startsWith('http') ? href : OFFICIAL_ORIGIN + href); } catch (e) {}
 });
 return [...new Set(out)];
 }
-
 async function loadOfficial(model, onProgress) {
 const attempts = [];
 if (!model) return { notFound: true, specs: {}, error: 'no_model', attempts };
-const wanted = normModelKey(model);
-const wantCore = modelCore(model);
+const wanted = normModelKey(model), wantCore = modelCore(model);
 const searchUrl = OFFICIAL_ORIGIN + '/search/?q=' + encodeURIComponent(model);
 if (onProgress) onProgress('Поиск на ru.asko.com: «' + model + '»');
 let searchHtml = '';
-try {
-const res = await fetchWithRetry(searchUrl, 2);
-searchHtml = res.responseText || '';
-} catch (e) {
-attempts.push({ u: 'search:' + model, r: 'ошибка: ' + (e.message || e) });
-return { notFound: true, specs: {}, error: String(e.message || e), attempts, model };
-}
+try { const res = await fetchWithRetry(searchUrl, 2); searchHtml = res.responseText || ''; }
+catch (e) { attempts.push({ u: 'search:' + model, r: 'ошибка: ' + (e.message || e) }); return { notFound: true, specs: {}, error: String(e.message || e), attempts, model }; }
 const sdoc = new DOMParser().parseFromString(searchHtml, 'text/html');
 const fr = findProductLinks(sdoc, model);
 let cands = fr.links;
 attempts.push({ u: 'search:' + model, r: 'точных: ' + fr.exactCount + ', похожих: ' + fr.looseCount });
-if (!cands.length) {
-cands = numericProductLinks(sdoc).slice(0, 6);
-attempts.push({ u: 'search:fallback', r: 'числовых ссылок: ' + cands.length });
-}
+if (!cands.length) { cands = numericProductLinks(sdoc).slice(0, 6); attempts.push({ u: 'search:fallback', r: 'числовых ссылок: ' + cands.length }); }
 if (!cands.length) return { notFound: true, specs: {}, error: 'not_found_in_search', attempts, model };
 for (let i = 0; i < Math.min(cands.length, MAX_CANDIDATE_CHECKS); i++) {
-const url = cands[i];
-const short = url.replace(OFFICIAL_ORIGIN, '');
+const url = cands[i], short = url.replace(OFFICIAL_ORIGIN, '');
 if (onProgress) onProgress('Проверяю карточку ' + (i + 1) + '/' + Math.min(cands.length, MAX_CANDIDATE_CHECKS) + ': ' + short);
 try {
 const res = await fetchWithRetry(url, 2);
@@ -795,24 +700,20 @@ const html = res.responseText || '';
 const parsed = parseOfficialHtml(html);
 const pageTitle = parsed.title || quickTitle(html);
 const pageModel = extractModelText(pageTitle);
-const pageKey = normModelKey(pageModel);
-const pageCore = modelCore(pageModel);
+const pageKey = normModelKey(pageModel), pageCore = modelCore(pageModel);
 if (pageCore && pageCore !== wantCore) { attempts.push({ u: short, r: 'другая модель: ' + (pageModel || '?') }); continue; }
 if (pageKey && pageKey !== wanted && pageKey.indexOf(wanted) !== 0 && wanted.indexOf(pageKey) !== 0) { attempts.push({ u: short, r: 'другая модель: ' + (pageModel || '?') }); continue; }
 const specCount = Object.keys(parsed.specs).length;
 attempts.push({ u: short, r: 'полей: ' + specCount });
 if (specCount < 3) continue;
-parsed.url = url;
-parsed.model = model;
+parsed.url = url; parsed.model = model;
 return { found: true, specs: parsed.specs, url: url, title: pageTitle, model: model, attempts, source: 'html' };
-} catch (e) {
-attempts.push({ u: short, r: 'ошибка: ' + (e.message || e) });
-}
+} catch (e) { attempts.push({ u: short, r: 'ошибка: ' + (e.message || e) }); }
 }
 return { notFound: true, specs: {}, error: 'no_matching_card', attempts, model };
 }
-
-const PROG_LIST_KEYS = ['Основные программы', 'Дополнительные функции', 'Специальные программы', 'Программы', 'Опции и режимы'];
+const PRG_KEYS = ['Основные программы', 'Специальные программы', 'Программы', 'Опции и режимы', 'Дополнительные функции'];
+const MODE_KEYS = ['Режимы стирки', 'Настройки', 'Система намачивания белья'];
 const MODE_RULES = [
 {id:'ov_trad', our:/^классический нагрев$/, off:/^нагрев снизу\+сверху$/},
 {id:'ov_trad_fan', our:/классический нагрев \+ вентилятор/, off:/нагрев снизу\+сверху\+вентилятор/},
@@ -837,19 +738,28 @@ const MODE_RULES = [
 {id:'ov_sabbath', our:/шаббат/, off:/шаббат/},
 {id:'wm_cotton', our:/^хлопок$/, off:/^хлопок$/},
 {id:'wm_mix', our:/микс\/синтетика/, off:/микс\/синтетика/},
-{id:'wm_eco', our:/экономичная стирка/, off:/эко 40/},
-{id:'wm_sport', our:/^спорт$/, off:/^спорт$/},
-{id:'wm_white', our:/белое белье/, off:/белое белье/},
+{id:'wm_eco', our:/экономичная стирка|эко стирка 40|эко 40/, off:/эко 40/},
+{id:'wm_sport', our:/^спорт$/, off:/спорт/},
+{id:'wm_quick', our:/^быстрая$/, off:/быстрый режим|quick/},
+{id:'wm_hypo_cotton', our:/гипоаллергенная хлопок/, off:/гипоаллергенная хлопок/},
+{id:'wm_hypo_synth', our:/гипоаллергенная синтетика/, off:/гипоаллергенная синтетика/},
+{id:'wm_rinse', our:/^полоскание$/, off:/полоскание/},
+{id:'wm_spin_drain', our:/отжим и слив/, off:/отжим|слив/},
+{id:'wm_clean', our:/очистка барабана/, off:/очистка барабана/},
+{id:'wm_intensive', our:/интенсивная стирка/, off:/интенсивный режим|интенсивная/},
+{id:'wm_soak', our:/пропитка|смягчение/, off:/пропитка/},
+{id:'wm_night', our:/ночная программа/, off:/ночь/},
+{id:'wm_steam_refresh', our:/освежение паром/, off:/освежение паром/},
+{id:'wm_steam_disinfect', our:/дезинфекция паром/, off:/дезинфекция паром/},
+{id:'wm_prowash', our:/профессиональная стирка|pro wash/, off:/pro ?wash/},
+{id:'wm_express', our:/экспресс/, off:/экспресс/},
+{id:'wm_white', our:/белое белье|стирка белого/, off:/белое белье|белый хлопок/},
 {id:'wm_color', our:/цветное белье/, off:/цветное белье/},
 {id:'wm_outdoor', our:/верхняя одежда/, off:/верхняя одежда/},
 {id:'wm_delic', our:/деликатная стирка/, off:/деликатное белье/},
 {id:'wm_wool', our:/шерсть\/ручная/, off:/стирка шерсти\/ручная стирка/},
-{id:'wm_rinse', our:/^полоскание$/, off:/^полоскание$/},
-{id:'wm_spin', our:/отжим и слив/, off:/отжим|слив/},
-{id:'wm_time', our:/^по времени$/, off:/по времени/},
-{id:'wm_clean', our:/очистка барабана/, off:/очистка барабана/},
 {id:'dw_intens', our:/^интенсивная$/, off:/^интенсивная$/},
-{id:'dw_quick', our:/^быстрая$/, off:/быстр/},
+{id:'dw_quick', our:/^быстрая мойка$/, off:/быстр/},
 {id:'dw_eco', our:/^эко$/, off:/экологичная/},
 {id:'dw_daily', our:/^ежедневная$/, off:/^ежедневная$/},
 {id:'dw_sani', our:/гигиеничная/, off:/гигиена/},
@@ -857,26 +767,31 @@ const MODE_RULES = [
 {id:'dw_odor', our:/удаление запахов/, off:/удаление запахов/},
 {id:'dw_self', our:/^самоочистка$/, off:/^самоочистка$/}
 ];
-function programRows(oursMap, offMap) {
+function grabItems(offMap, keys) {
 const items = [];
-PROG_LIST_KEYS.forEach(k => {
-const v = getByNames(offMap, [k]);
-if (v) String(v).split('/').forEach(s => { const t = s.trim(); if (t) items.push(normName(t)); });
-});
-if (!items.length) return [];
-const rows = [];
-const used = new Set();
+keys.forEach(k => { const v = getByNames(offMap, [k]); if (v) String(v).split(/\/|\n/).forEach(s => { const t = s.trim(); if (t) items.push({ raw: t, n: normName(t) }); }); });
+return items;
+}
+function programRows(oursMap, offMap) {
+const prg = grabItems(offMap, PRG_KEYS), mod = grabItems(offMap, MODE_KEYS);
+if (!prg.length && !mod.length) return [];
+const rows = [], used = new Set();
 MODE_RULES.forEach(r => {
 const ourKey = Object.keys(oursMap).find(k => !used.has(k) && r.our.test(normName(k)) && (isYesValue(oursMap[k]) || isNoValue(oursMap[k])));
 if (!ourKey) return;
 used.add(ourKey);
-const present = items.some(t => r.off.test(t));
+const hp = prg.find(it => r.off.test(it.n));
+const hm = mod.find(it => r.off.test(it.n));
 const oursYes = isYesValue(oursMap[ourKey]);
-rows.push({ id: 'prog:' + r.id, name: ourKey, ours: oursMap[ourKey], off: present ? 'да' : 'нет', offDisplay: present ? 'есть в списке оф. сайта' : 'нет в списке оф. сайта', notes: ['программа сверена по списку оф. сайта'], status: oursYes === present ? 'ok' : 'diff' });
+const present = oursYes ? !!(hp || hm) : !!hp;
+let note = 'программа сверена по списку оф. сайта';
+if (oursYes && !hp && hm) note = 'на оф. сайте это режим/опция: ' + hm.raw;
+if (!oursYes && !hp && hm) note = 'на оф. есть только как режим/опция (' + hm.raw + '), программы нет — считаем совпадением';
+const hit = hp || hm;
+rows.push({ id: 'prog:' + r.id, name: ourKey, ours: oursMap[ourKey], off: present && hit ? hit.raw : 'нет', offDisplay: present && hit ? hit.raw : 'нет в списке программ оф. сайта', notes: [note], status: oursYes === present ? 'ok' : 'diff' });
 });
 return rows;
 }
-
 function compareSpecs(oursMap, offMap) {
 const rows = [];
 SPEC_FIELDS.forEach(field => {
@@ -887,6 +802,17 @@ const offNameHit = field.namesOff.concat(field.namesOurs).find(n => Object.keys(
 const fmt = formatOfficialDisplay(field, offVal, offNameHit);
 let status = 'only_one';
 let items = null;
+/* протечки: строго не сравниваем — показываем всё найденное на оф. и помечаем оранжевым */
+if ((field.id === 'wm_leak' || field.id === 'dw_leak') && oursVal != null) {
+const leakEntries = Object.entries(offMap).filter(([k]) => /протеч|aqua ?safe|aqua ?stop|aquasafe/i.test(normName(k)));
+if (leakEntries.length) {
+const combined = leakEntries.map(([k, v]) => k + ': ' + v).join('; ');
+rows.push({ id: field.id, name: field.namesOurs[0], ours: oursVal, off: combined, offDisplay: combined, notes: ['точное сравнение отключено: у нас значения не унифицированы; оф. сайт подтверждает наличие защиты — сверьте вручную'], status: isNoValue(oursVal) ? 'diff' : 'partial', items: null });
+return;
+}
+rows.push({ id: field.id, name: field.namesOurs[0], ours: oursVal, off: null, offDisplay: '—', notes: ['на оф. сайте защита от протечек не найдена'], status: isNoValue(oursVal) ? 'ok' : 'only_ours', items: null });
+return;
+}
 if (field && LONG_LIST_IDS.has(field.id) && oursVal != null && offVal != null) {
 const lr = compareLongLists(oursVal, offVal);
 status = lr.status || 'only_one';
@@ -900,14 +826,11 @@ rows.push({ id: field.id, name: field.namesOurs[0], ours: oursVal, off: offVal, 
 });
 return rows.concat(programRows(oursMap, offMap));
 }
-
 function escapeHtml(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function copyText(s) { try { GM_setClipboard(s, 'text'); } catch (e) { navigator.clipboard && navigator.clipboard.writeText(s); } }
 function miniIcon(status) { return status === 'diff' ? '❌' : (status === 'ok' ? '✔️' : (status === 'partial' ? '⚠️' : '❕')); }
-function statusTitle(status) { return status === 'diff' ? 'Расхождение' : (status === 'ok' ? 'Совпадает' : (status === 'partial' ? 'Частичное совпадение: часть пунктов отличается' : 'Только с одной стороны')); }
-function marksHtml(marks) { return (marks || []).map(m => '<div class="kb-li ' + (m.ok ? 'kb-li-ok' : 'kb-li-diff') + '">' + (m.ok ? '✅' : '❌') + ' ' + escapeHtml(m.text) + '</div>').join(''); }
-
-/* ── НОВОЕ v1.4.4: CSV-экспорт ── */
+function statusTitle(status) { return status === 'diff' ? 'Расхождение' : (status === 'ok' ? 'Совпадает' : (status === 'partial' ? 'Частичное совпадение / требует ручной проверки' : 'Только с одной стороны')); }
+function marksHtml(marks) { return (marks || []).map(m => '<div class="ak-li ' + (m.ok ? 'ak-li-ok' : 'ak-li-diff') + '">' + (m.ok ? '✅' : '❌') + ' ' + escapeHtml(m.text) + '</div>').join(''); }
 function statusLabel(status) {
 switch (status) {
 case 'ok': return 'совпало';
@@ -918,20 +841,14 @@ case 'only_off': return 'только оф.';
 default: return status || '';
 }
 }
-function csvEscape(v) {
-const s = String(v == null ? '' : v).replace(/\r\n|\r|\n/g, ' / ').replace(/"/g, '""');
-return '"' + s + '"';
-}
-function flattenItemsForCsv(marks, side) {
-if (!marks || !marks.length) return '';
-return marks.map(m => (m.ok ? '✅' : '❌') + ' ' + m.text).join(' | ');
-}
+function csvEscape(v) { const s = String(v == null ? '' : v).replace(/[\r\n]+/g, ' / ').replace(/"/g, '""'); return '"' + s + '"'; }
+function flattenItemsForCsv(marks) { if (!marks || !marks.length) return ''; return marks.map(m => (m.ok ? '✅' : '❌') + ' ' + m.text).join(' | '); }
 function buildCsvRows(entries) {
 const header = ['URL', 'Модель', 'Название товара', 'Поле', 'У нас', 'Оф. сайт', 'Статус', 'Заметки'];
 const rows = [header.map(csvEscape).join(';')];
 entries.forEach(e => {
-const offText = e.rec.items ? flattenItemsForCsv(e.rec.items.off, 'off') : (e.rec.offDisplay || e.rec.off || '');
-const oursText = e.rec.items ? flattenItemsForCsv(e.rec.items.ours, 'ours') : (e.rec.ours || '');
+const offText = e.rec.items ? flattenItemsForCsv(e.rec.items.off) : (e.rec.offDisplay || e.rec.off || '');
+const oursText = e.rec.items ? flattenItemsForCsv(e.rec.items.ours) : (e.rec.ours || '');
 const notes = (e.rec.notes || []).join(' | ');
 rows.push([e.url, e.model, e.title, e.rec.name, oursText, offText, statusLabel(e.rec.status), notes].map(csvEscape).join(';'));
 });
@@ -940,364 +857,273 @@ return rows.join('\r\n');
 function downloadCsvText(text, filename) {
 const blob = new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' });
 const a = document.createElement('a');
-a.href = URL.createObjectURL(blob);
-a.download = filename;
-document.body.appendChild(a);
-a.click();
-a.remove();
+a.href = URL.createObjectURL(blob); a.download = filename;
+document.body.appendChild(a); a.click(); a.remove();
 setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-function safeFilename(s) {
-return String(s || 'report').replace(/[^\wА-Яа-я\-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'report';
-}
+function safeFilename(s) { return String(s || 'report').replace(/[^\wА-Яа-я\-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'report'; }
 function downloadProductCsv() {
 if (!lastReport || lastReport.type !== 'product') return;
-const entries = lastReport.rows.map(r => ({
-url: location.href,
-model: lastReport.model || '',
-title: lastReport.title || '',
-rec: r
-}));
-const text = buildCsvRows(entries);
-const fn = 'asko-spec-' + safeFilename(lastReport.model || lastReport.title) + '.csv';
-downloadCsvText(text, fn);
+const entries = lastReport.rows.map(r => ({ url: location.href, model: lastReport.model || '', title: lastReport.title || '', rec: r }));
+downloadCsvText(buildCsvRows(entries), 'asko-spec-' + safeFilename(lastReport.model || lastReport.title) + '.csv');
+toast('CSV скачан');
 }
 function downloadCompareCsv() {
 if (!lastReport || lastReport.type !== 'compare') return;
 const entries = [];
-lastReport.items.forEach(it => {
-(it.rows || []).forEach(r => {
-entries.push({
-url: location.origin + (it.href || ''),
-model: it.model || '',
-title: it.title || '',
-rec: r
-});
-});
-});
-const text = buildCsvRows(entries);
-const fn = 'asko-compare-' + new Date().toISOString().slice(0, 10) + '.csv';
-downloadCsvText(text, fn);
+lastReport.items.forEach(it => { (it.rows || []).forEach(r => { entries.push({ url: it.href || location.href, model: it.model || '', title: it.title || '', rec: r }); }); });
+downloadCsvText(buildCsvRows(entries), 'asko-compare-' + new Date().toISOString().slice(0, 10) + '.csv');
+toast('CSV скачан');
 }
-
+/* ==================== ТЁМНЫЙ UI ==================== */
 GM_addStyle(`
-#asko-spec-root{position:fixed;right:16px;bottom:16px;z-index:2147483646;font-family:Arial,sans-serif}
-#asko-spec-toggle{background:#003057;color:#fff;border:0;border-radius:18px;padding:7px 12px;cursor:pointer;font-size:12px;font-weight:600}
-#asko-spec-toggle.diff{background:#b42318}#asko-spec-toggle.ok{background:#067647}#asko-spec-toggle.wait{background:#b54708}#asko-spec-toggle.partial{background:#b45309}
-#asko-spec-panel{display:none;position:fixed;right:12px;bottom:52px;width:min(480px,calc(100vw - 16px));max-height:min(62vh,520px);overflow:auto;background:#fff;color:#111;border-radius:10px;box-shadow:16px 50px rgba(0,0,0,.28);border:1px solid #e5e5e5}
-#asko-spec-panel.open{display:block}
-#asko-spec-panel header{position:sticky;top:0;background:#003057;color:#fff;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;z-index:2}
-#asko-spec-panel header b{font-size:12px}#asko-spec-panel header .kb-ver{opacity:.75;font-size:10px;margin-left:6px}
-#asko-spec-panel header button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,0.3);border-radius:5px;padding:3px 7px;cursor:pointer;font-size:11px}
-.kb-meta{padding:5px 10px;font-size:11px;color:#444;border-bottom:1px solid #eee}.kb-meta a{color:#003057}
-.kb-meta details{margin:2px 0}.kb-meta summary{cursor:pointer;color:#003057}
-.kb-meta details div{padding:2px 0 2px 8px;color:#777;font-size:10px;white-space:pre-line;font-family:monospace}
-.kb-table{width:100%;border-collapse:collapse;font-size:11px}.kb-table th,.kb-table td{padding:4px 8px;border-bottom:1px solid #f0f0f0;vertical-align:top;text-align:left;white-space:pre-line}.kb-table th{background:#fafafa;position:sticky;top:36px}
-.kb-st-diff{background:#fef3f2}.kb-st-partial{background:#fff8e1}
-.kb-chip{display:inline-block;padding:1px 7px;border-radius:10px;background:#f2f2f2;margin-right:4px;font-size:10px}
-.kb-notfound{background:#fff8e1;border-left:3px solid #f59e0b;padding:8px 10px;font-size:12px;color:#5b4300}
-.kb-searchlink{display:inline-block;margin:6px 10px;padding:5px 12px;background:#003057;color:#fff !important;border-radius:6px;text-decoration:none;font-weight:600;font-size:12px;border:0;cursor:pointer}
-.kb-csv-btn{display:inline-block;margin:6px 10px;padding:6px 14px;background:#067647;color:#fff !important;border-radius:6px;text-decoration:none;font-weight:600;font-size:12px;border:0;cursor:pointer}
-.kb-csv-btn:hover{background:#04553b}
-.kb-status{margin-left:6px;font-size:13px;line-height:1;vertical-align:middle;cursor:default}
-.kb-showbtn{margin-left:6px;font-size:10px;line-height:1.5;border:1px solid #d0d7de;background:#fff;border-radius:10px;padding:1px 8px;cursor:pointer;color:#003057;vertical-align:middle}
-.kb-row-ok .characteristics__property{background:#e9f7ef !important}
-.kb-row-diff .characteristics__property{background:#fdecea !important}
-.kb-row-partial .characteristics__property{background:#fff8e1 !important;box-shadow:inset 3px 0 0 #f59e0b}
-.kb-cell-ok{background:#e9f7ef !important}
-.kb-cell-diff{background:#fdecea !important;box-shadow:inset 0 -2px 0 #b42318}
-.kb-cell-partial{background:#fff8e1 !important;box-shadow:inset 0 -2px 0 #f59e0b}
-.kb-li{margin:2px 0;padding:3px 6px;border-radius:3px;font-size:11px;white-space:pre-line}
-.kb-li-ok{background:#e9f7ef;color:#065f46;border-left:3px solid #067647}
-.kb-li-diff{background:#fdecea;color:#991b1b;border-left:3px solid #b42318}
-.kb-pop{position:absolute;z-index:2147483647;width:360px;background:#fff;border:1px solid #ddd;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:10px;font-size:12px}
-.kb-pop .kb-offval{margin:6px 0;padding:6px;background:#f6f6f6;border-radius:4px;white-space:pre-line}
-.kb-pop .kb-note{white-space:pre-line;margin-top:2px;color:#666}
-.kb-pop .kb-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.kb-pop button{font-size:11px;padding:4px 8px;border-radius:4px;border:1px solid #ccc;background:#003057;color:#fff;cursor:pointer}.kb-pop button.sec{background:#fff;color:#111}
+#ak-root{position:fixed;inset:0;z-index:2147483640;pointer-events:none;color:#dff4f6;font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;line-height:1.45}
+:where(#ak-root *){box-sizing:border-box;margin:0;padding:0;font-family:inherit;line-height:inherit}
+#ak-toggle{pointer-events:auto;position:fixed;right:18px;bottom:18px;display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#0d2530,#0a1e26);border:1px solid #1b4152;color:#dff4f6;padding:11px 18px;border-radius:999px;cursor:pointer;font-size:13px;font-weight:700;box-shadow:0 8px 28px rgba(0,0,0,.5)}
+#ak-toggle .led{width:9px;height:9px;border-radius:50%;background:#4d7482}
+#ak-toggle.ok .led{background:#3ddc84}#ak-toggle.diff .led{background:#ff5d5d}#ak-toggle.partial .led{background:#ffb020}#ak-toggle.wait .led{background:#ffb020;animation:akp 1s infinite}
+@keyframes akp{50%{opacity:.3}}
+#ak-panel{pointer-events:auto;position:fixed;right:16px;bottom:70px;width:min(680px,calc(100vw - 24px));max-height:min(86vh,840px);display:none;flex-direction:column;background:linear-gradient(180deg,#0a1e26,#06141a);border:1px solid #1b4152;border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+#ak-panel.open{display:flex}
+#ak-head{display:flex;align-items:center;gap:9px;padding:13px 15px;border-bottom:1px solid #1b4152;flex-wrap:wrap;background:linear-gradient(90deg,rgba(0,194,199,.14),transparent 70%)}
+#ak-head .logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#00c2c7,#007a8a);display:flex;align-items:center;justify-content:center;font-weight:900;color:#04222b;font-size:14px}
+#ak-head b{font-size:13.5px;letter-spacing:.06em;text-transform:uppercase}
+#ak-head .ver{font-size:10px;color:#7fa8b3;border:1px solid #1b4152;padding:3px 8px;border-radius:999px}
+#ak-head .st{margin-left:auto;font-size:11px;font-weight:700;padding:5px 11px;border-radius:999px;border:1px solid #1b4152;color:#7fa8b3}
+#ak-head .st.ok{color:#3ddc84;border-color:#3ddc84}#ak-head .st.diff{color:#ff5d5d;border-color:#ff5d5d}#ak-head .st.partial{color:#ffb020;border-color:#ffb020}
+.ak-hbtn{background:#0d2530;border:1px solid #1b4152;color:#7fa8b3;border-radius:999px;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer}
+.ak-hbtn.on{color:#04222b;background:#00c2c7;border-color:#00c2c7}
+#ak-close{background:#0d2530;border:1px solid #1b4152;color:#7fa8b3;width:32px;height:32px;border-radius:9px;cursor:pointer;font-size:14px}
+#ak-body{overflow-y:auto;padding:16px;flex:1}
+#ak-body::-webkit-scrollbar,.ak-scroll::-webkit-scrollbar{width:10px}
+#ak-body::-webkit-scrollbar-thumb,.ak-scroll::-webkit-scrollbar-thumb{background:linear-gradient(#00c2c7,#007a8a);border-radius:99px;border:2px solid #06141a}
+.ak-meta{font-size:11.5px;color:#7fa8b3;margin-bottom:10px}.ak-meta b{color:#dff4f6}
+.ak-meta a{color:#38e1ff;text-decoration:none}.ak-meta a:hover{text-decoration:underline}
+.ak-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.ak-chip{display:inline-flex;gap:6px;font-size:11px;font-weight:700;padding:7px 13px;border-radius:999px;background:#0d2530;border:1px solid #1b4152;color:#9fc3cd}
+.ak-chip.diff{background:rgba(255,93,93,.14);border-color:rgba(255,93,93,.55);color:#ff9d9d}
+.ak-chip.ok{background:rgba(61,220,132,.12);border-color:rgba(61,220,132,.5);color:#8ce8b4}
+.ak-chip.partial{background:rgba(255,176,32,.12);border-color:rgba(255,176,32,.5);color:#ffd58a}
+.ak-src{border:1px solid #1b4152;border-radius:14px;overflow:hidden;margin-bottom:14px;background:rgba(6,20,26,.5)}
+.ak-src-head{background:linear-gradient(90deg,#11303c,#0d2530);padding:12px 15px;font-size:12px;font-weight:700;display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid #1b4152}
+.ak-src-head a{color:#38e1ff;font-size:10.5px;text-decoration:none;padding:4px 9px;border:1px solid rgba(56,225,255,.3);border-radius:999px}
+.ak-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.ak-table th{background:#0d2530;color:#7fa8b3;text-align:left;padding:9px 12px;font-size:10px;text-transform:uppercase}
+.ak-table td{padding:10px 12px;border-top:1px solid #11303c;vertical-align:top;word-break:break-word}
+.ak-table tr.diff td{background:rgba(255,93,93,.07)}.ak-table tr.partial td{background:rgba(255,176,32,.06)}
+.ak-table td.f{color:#fff;font-weight:600;width:30%}
+.ak-show{background:#0d2530;border:1px solid #1b4152;border-radius:9px;padding:6px 10px;cursor:pointer;font-size:12px}
+.ak-show.diff{color:#ff5d5d;border-color:rgba(255,93,93,.5)}.ak-show.partial{color:#ffb020;border-color:rgba(255,176,32,.5)}.ak-show.ok{color:#3ddc84;border-color:rgba(61,220,132,.5)}
+.ak-empty{padding:20px 16px;text-align:center;color:#8ce8b4;font-size:12px}
+.ak-warn{background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.4);border-radius:10px;padding:12px 14px;font-size:11.5px;color:#ffd58a;margin-bottom:12px}
+.ak-btn{display:inline-flex;gap:7px;background:linear-gradient(135deg,#00c2c7,#0090a0);color:#04222b;border:0;border-radius:10px;padding:10px 17px;font-size:12px;font-weight:800;cursor:pointer}
+.ak-btn.ghost{background:#0d2530;color:#dff4f6;border:1px solid #1b4152}
+.ak-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:10px}
+.ak-pop{position:absolute;z-index:2147483647;width:min(440px,calc(100vw - 24px));background:#0d2530;border:1px solid #1b4152;border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.55);padding:16px;font-size:12px;max-height:82vh;overflow-y:auto;color:#9fc3cd}
+.ak-pop b{color:#dff4f6}
+.ak-pop .lbl{color:#7fa8b3;font-size:10px;text-transform:uppercase;margin-top:11px;font-weight:700}
+.ak-pop .val{margin-top:5px;padding:9px 11px;background:#06141a;border-radius:8px;border-left:3px solid #00c2c7;word-break:break-word;white-space:pre-line;color:#dff4f6}
+.ak-pop .verdict{margin-top:13px;padding:11px 12px;border-radius:10px;font-size:11.5px}
+.ak-pop .verdict.ok{background:rgba(61,220,132,.12);color:#8ce8b4}.ak-pop .verdict.diff{background:rgba(255,93,93,.12);color:#ff9d9d}
+.ak-pop .verdict.partial{background:rgba(255,176,32,.12);color:#ffd58a}.ak-pop .verdict.only_one{background:rgba(127,168,179,.1);color:#9fc3cd}
+.ak-pop .act{display:flex;gap:7px;margin-top:14px;flex-wrap:wrap}
+.ak-pop button{font-size:11px;padding:7px 12px;border-radius:8px;border:1px solid #1b4152;background:#00c2c7;color:#04222b;cursor:pointer;font-weight:700}
+.ak-pop button.sec{background:#06141a;color:#dff4f6}
+.ak-li{margin:2px 0;padding:3px 6px;border-radius:3px;font-size:11px;white-space:pre-line}
+.ak-li-ok{background:rgba(61,220,132,.12);color:#8ce8b4;border-left:3px solid #3ddc84}
+.ak-li-diff{background:rgba(255,93,93,.12);color:#ff9d9d;border-left:3px solid #ff5d5d}
+.ak-inline{display:inline-flex;align-items:center;gap:5px;margin-left:8px;padding:4px 11px;border-radius:999px;font-size:10px;font-weight:700;cursor:pointer;border:1px solid;vertical-align:middle;background:#fff}
+.ak-st-ok{color:#15803d;border-color:#bbf7d0;background:#f0fdf4}
+.ak-st-diff{color:#b91c1c;border-color:#fecaca;background:#fef2f2}
+.ak-st-partial{color:#b45309;border-color:#fde68a;background:#fffbeb}
+.ak-row-ok .characteristics__property{background:rgba(21,128,61,.06)!important;box-shadow:inset 3px 0 0 #22c55e}
+.ak-row-diff .characteristics__property{background:rgba(185,28,28,.06)!important;box-shadow:inset 3px 0 0 #ef4444}
+.ak-row-partial .characteristics__property{background:rgba(180,83,9,.06)!important;box-shadow:inset 3px 0 0 #f59e0b}
+.ak-cell-ok{background:rgba(21,128,61,.07)!important;box-shadow:inset 3px 0 0 #22c55e}
+.ak-cell-diff{background:rgba(185,28,28,.07)!important;box-shadow:inset 3px 0 0 #ef4444}
+.ak-cell-partial{background:rgba(180,83,9,.07)!important;box-shadow:inset 3px 0 0 #f59e0b}
+#ak-toast{pointer-events:auto;position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(16px);background:#0d2530;border:1px solid #00c2c7;color:#dff4f6;padding:12px 20px;border-radius:12px;font-size:13px;font-weight:600;opacity:0;visibility:hidden;transition:.25s;z-index:2147483647}
+#ak-toast.show{opacity:1;visibility:visible;transform:translateX(-50%)}
 `);
-
-let lastReport = null;
-
-function ensureUI() {
-if (document.getElementById('asko-spec-root')) return;
 const root = document.createElement('div');
-root.id = 'asko-spec-root';
-root.innerHTML = `<button type="button" id="asko-spec-toggle">Сверка ASKO v${SCRIPT_VERSION}</button>
-<div id="asko-spec-panel">
-<header><b>Сверка с ru.asko.com <span class="kb-ver">v${SCRIPT_VERSION}</span></b>
-<span><button type="button" id="kb-run">Запустить</button> <button type="button" id="kb-close">Закрыть</button></span></header>
-<div id="kb-spec-body"><div class="kb-meta">Нажмите «Запустить».</div></div>
-</div>`;
+root.id = 'ak-root';
+root.innerHTML = '<button id="ak-toggle"><span class="led"></span><span id="ak-ttxt">Сверка ASKO v' + SCRIPT_VERSION + '</span></button>' +
+'<div id="ak-panel"><div id="ak-head"><div class="logo">A</div><b>Asko&nbsp;Сверка</b><span class="ver">v' + SCRIPT_VERSION + '</span>' +
+'<button id="ak-run" class="ak-hbtn on">Запустить</button>' +
+'<span class="st" id="ak-st">idle</span><button id="ak-close">✕</button></div><div id="ak-body"><div class="ak-meta">Нажмите «Запустить» для проверки.</div></div></div>' +
+'<div id="ak-toast"></div>';
 document.body.appendChild(root);
-document.getElementById('asko-spec-toggle').onclick = () => document.getElementById('asko-spec-panel').classList.toggle('open');
-document.getElementById('kb-close').onclick = () => document.getElementById('asko-spec-panel').classList.remove('open');
-document.getElementById('kb-run').onclick = () => runNow();
-}
-
-function setBody(html) { const el = document.getElementById('kb-spec-body'); if (el) el.innerHTML = html; }
-
-let panelPops = [];
-function closeKbPop() { document.querySelectorAll('.kb-pop').forEach(n => n.remove()); }
-
-function showSpecPop(anchor, rec) {
-closeKbPop();
-const pop = document.createElement('div');
-pop.className = 'kb-pop';
-const oursBlock = rec.items
-? '<div>У нас:</div><div class="kb-offval">' + marksHtml(rec.items.ours) + '</div>'
-: '<div>У нас:</div><div class="kb-offval">' + escapeHtml(rec.ours || '—') + '</div>';
-const offBlock = rec.items
-? marksHtml(rec.items.off)
-: escapeHtml(rec.offDisplay || rec.off || '—');
-pop.innerHTML = `<b>${escapeHtml(rec.name)}</b>
-${oursBlock}
-<div>На оф. сайте:</div><div class="kb-offval">${offBlock}</div>
-${(rec.notes || []).map(n => `<div class="kb-note">${escapeHtml(n)}</div>`).join('')}
-<div class="kb-actions">
-<button type="button" class="kb-copy">Копировать оф.</button>
-<button type="button" class="sec kb-close-pop">Закрыть</button>
-</div>`;
-document.body.appendChild(pop);
+const $ = id => document.getElementById(id);
+const body = $('ak-body');
+let lastReport = null, panelPops = [], toastT = null;
+/* запуск СТРОГО по кнопке */
+$('ak-run').onclick = () => { lastReport = null; runNow(); };
+$('ak-toggle').onclick = () => { $('ak-panel').classList.toggle('open'); };
+$('ak-close').onclick = () => $('ak-panel').classList.remove('open');
+function toast(m) { const t = $('ak-toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2800); }
+function setSt(cls, txt) { $('ak-st').className = 'st ' + cls; $('ak-st').textContent = txt; $('ak-toggle').className = cls; $('ak-ttxt').textContent = txt; }
+function setBody(h) { body.innerHTML = h; }
+function closePop() { document.querySelectorAll('.ak-pop').forEach(n => n.remove()); }
+function makeInline(rec) { const b = document.createElement('button'); b.type = 'button'; b.className = 'ak-inline ak-st-' + rec.status; b.textContent = rec.status === 'diff' ? '❌ оф.' : rec.status === 'ok' ? '✔️ оф.' : rec.status === 'partial' ? '⚠️ оф.' : '· оф.'; b.title = statusTitle(rec.status); b.onclick = e => { e.preventDefault(); e.stopPropagation(); showPop(b, rec); }; return b; }
+function showPop(anchor, rec) {
+closePop();
+const p = document.createElement('div'); p.className = 'ak-pop ak-scroll';
+const vt = statusTitle(rec.status);
+const oursBlock = rec.items ? marksHtml(rec.items.ours) : escapeHtml(rec.ours == null ? '—' : rec.ours);
+const offBlock = rec.items ? marksHtml(rec.items.off) : escapeHtml(rec.offDisplay || rec.off || '—');
+p.innerHTML = '<b>' + escapeHtml(rec.name) + '</b>' +
+'<div class="lbl">У нас</div><div class="val">' + oursBlock + '</div>' +
+'<div class="lbl">Оф. сайт</div><div class="val">' + offBlock + '</div>' +
+'<div class="verdict ' + rec.status + '"><b>' + vt + '</b>' + ((rec.notes || []).length ? '<br>' + rec.notes.map(escapeHtml).join('<br>') : '') + '</div>' +
+'<div class="act"><button class="cp">Копировать оф.</button><button class="sec cl">Закрыть</button></div>';
+document.body.appendChild(p);
 const r = anchor.getBoundingClientRect();
-pop.style.left = Math.min(innerWidth - 380, Math.max(8, r.left + scrollX)) + 'px';
-pop.style.top = (r.bottom + scrollY + 6) + 'px';
-pop.querySelector('.kb-copy').onclick = () => {
-copyText(rec.items ? rec.items.off.map(m => m.text).join('\n') : (rec.offDisplay || rec.off));
-pop.querySelector('.kb-copy').textContent = 'Скопировано';
-};
-pop.querySelector('.kb-close-pop').onclick = closeKbPop;
+p.style.left = Math.min(innerWidth - 450, Math.max(8, r.left + scrollX)) + 'px';
+p.style.top = Math.min(r.bottom + scrollY + 8, scrollY + innerHeight - 420) + 'px';
+p.querySelector('.cp').onclick = () => { copyText(rec.items ? rec.items.off.map(m => m.text).join('\n') : (rec.offDisplay || rec.off)); p.querySelector('.cp').textContent = 'Скопировано ✓'; };
+p.querySelector('.cl').onclick = closePop;
 }
-
-document.addEventListener('click', e => { if (!e.target.closest('.kb-pop, .kb-showbtn')) closeKbPop(); });
-
-function renderProductBlock(title, model, official, rows) {
-const diffs = rows.filter(r => r.status === 'diff');
-const partials = rows.filter(r => r.status === 'partial');
-const ok = rows.filter(r => r.status === 'ok').length;
-const only = rows.filter(r => r.status === 'only_ours' || r.status === 'only_off').length;
-const url = official.url || '';
-const offCount = Object.keys(official.specs || {}).length;
-if (official.notFound) {
-const attemptsHtml = official.attempts && official.attempts.length
-? `<details class="kb-meta" open><summary>🔍 Журнал попыток (Debug)</summary><div>${official.attempts.map(a => `<b>🔗 ${escapeHtml(a.u)}</b><br>➡️ ${escapeHtml(a.r)}`).join('<br><br>')}</div></details>`
-: '';
-const searchLink = `<a class="kb-searchlink" href="${OFFICIAL_ORIGIN}/search/?q=${encodeURIComponent(model)}" target="_blank">🔎 Искать «${escapeHtml(model)}» на ru.asko.com вручную</a>`;
-return `<div class="kb-meta">${escapeHtml(title || '')}</div>
-<div class="kb-meta">Модель: <b>${escapeHtml(model || 'Не определена')}</b></div>
-<div class="kb-notfound">⚠ Не удалось автоматически найти и прочитать карточку на официальном сайте.</div>
-${attemptsHtml}${searchLink}`;
-}
-const problem = diffs.concat(partials);
-const rowsHtml = problem.map(r => {
-const idx = panelPops.length;
-panelPops.push({ rec: r });
+document.addEventListener('click', e => { if (!e.target.closest('.ak-pop,.ak-show,.ak-inline')) closePop(); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
+function rowsTableHtml(rows) {
+const probs = rows.filter(r => r.status === 'diff' || r.status === 'partial');
+if (!probs.length) return '<div class="ak-empty">Расхождений не найдено ✔</div>';
+const trs = probs.map(r => {
+const i = panelPops.length; panelPops.push(r);
 const oursCell = r.items ? marksHtml(r.items.ours) : escapeHtml(r.ours || '—');
 const offCell = r.items ? marksHtml(r.items.off) : escapeHtml(r.offDisplay || r.off || '—');
-return `<tr class="${r.status === 'partial' ? 'kb-st-partial' : 'kb-st-diff'}">
-<td>${escapeHtml(r.name)}</td>
-<td>${oursCell}</td>
-<td>${offCell}</td>
-<td><button type="button" class="kb-showbtn" data-pop="${idx}">${r.status === 'partial' ? '⚠️' : '❌'}</button></td>
-</tr>`;
+return '<tr class="' + r.status + '"><td class="f">' + escapeHtml(r.name) + '</td><td>' + oursCell + '</td><td>' + offCell + '</td><td><button class="ak-show ' + r.status + '" data-pop="' + i + '">' + miniIcon(r.status) + '</button></td></tr>';
 }).join('');
-return `<div class="kb-meta">${escapeHtml(title || '')}</div>
-<div class="kb-meta"><span class="kb-chip">расхожд.: ${diffs.length}</span><span class="kb-chip">частично: ${partials.length}</span><span class="kb-chip">совпало: ${ok}</span><span class="kb-chip">только с одной стороны: ${only}</span><span class="kb-chip">оф. полей: ${offCount}</span></div>
-<div class="kb-meta">Модель: <b>${escapeHtml(model || '')}</b> · <a href="${escapeHtml(url)}" target="_blank">открыть оф. карточку</a></div>
-<table class="kb-table"><thead><tr><th>Поле</th><th>У нас</th><th>Оф.</th><th></th></tr></thead>
-<tbody>${rowsHtml || '<tr><td colspan="4" style="text-align:center; padding:10px; color:green;">Расхождений не найдено ✔️</td></tr>'}</tbody></table>
-<button type="button" class="kb-csv-btn" data-act="csv-product">⬇ Скачать отчёт CSV</button>`;
+return '<table class="ak-table"><thead><tr><th>Поле</th><th>У нас</th><th>Оф.</th><th></th></tr></thead><tbody>' + trs + '</tbody></table>';
 }
-
-function bindPanelPops() {
-document.querySelectorAll('#kb-spec-body .kb-showbtn[data-pop]').forEach(b => {
-b.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); const p = panelPops[+b.getAttribute('data-pop')]; if (p) showSpecPop(b, p.rec); };
+function chipsHtml(rows) {
+const d = rows.filter(r => r.status === 'diff').length, p = rows.filter(r => r.status === 'partial').length, o = rows.filter(r => r.status === 'ok').length, only = rows.filter(r => r.status === 'only_ours' || r.status === 'only_off').length;
+return '<div class="ak-chips"><span class="ak-chip diff">расхожд. ' + d + '</span><span class="ak-chip partial">частично ' + p + '</span><span class="ak-chip ok">совпало ' + o + '</span><span class="ak-chip">только с одной стороны ' + only + '</span></div>';
+}
+function renderReport() {
+if (!lastReport) return;
+panelPops = [];
+if (lastReport.type === 'product') {
+const R = lastReport, off = R.official;
+setBody('<div class="ak-meta"><b>' + escapeHtml(R.title) + '</b></div><div class="ak-meta">Модель: <b>' + escapeHtml(R.model || '—') + '</b> · сверено полей: ' + R.rows.length + '</div>' +
+'<div class="ak-src"><div class="ak-src-head"><span>Официальный сайт</span>' + (off && off.url ? '<a href="' + escapeHtml(off.url) + '" target="_blank">открыть оф.</a>' : '') + '</div>' +
+(off && off.notFound ? '<div style="padding:12px 15px"><div class="ak-warn">Модель не найдена на ru.asko.com.</div></div>' : '<div style="padding:13px 15px">' + chipsHtml(R.rows) + '</div>' + rowsTableHtml(R.rows)) + '</div>' +
+'<div class="ak-actions"><button class="ak-btn" id="ak-csv">Скачать CSV</button><button class="ak-btn ghost" id="ak-rerun">Перепроверить</button></div>');
+} else {
+let html = '';
+lastReport.items.forEach(it => {
+html += '<div class="ak-meta" style="margin-top:8px"><b>' + escapeHtml(it.title) + '</b> (' + escapeHtml(it.model) + ')</div>' +
+'<div class="ak-src"><div class="ak-src-head"><span>' + escapeHtml(it.model) + '</span>' + (it.official && it.official.url ? '<a href="' + escapeHtml(it.official.url) + '" target="_blank">открыть оф.</a>' : '') + '</div>' +
+(it.official && it.official.notFound ? '<div style="padding:12px 15px"><div class="ak-warn">Не найдено на оф. сайте</div></div>' : '<div style="padding:13px 15px">' + chipsHtml(it.rows) + '</div>' + rowsTableHtml(it.rows)) + '</div>';
 });
+setBody(html + '<div class="ak-actions"><button class="ak-btn" id="ak-csv">Общий CSV</button><button class="ak-btn ghost" id="ak-rerun">Перепроверить</button></div>');
 }
-
+const rr = $('ak-rerun'); if (rr) rr.onclick = () => { lastReport = null; runNow(); };
+const cv = $('ak-csv'); if (cv) cv.onclick = () => { lastReport.type === 'product' ? downloadProductCsv() : downloadCompareCsv(); };
+body.querySelectorAll('.ak-show[data-pop]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); showPop(b, panelPops[+b.dataset.pop]); });
+}
+function updateStatus() {
+if (!lastReport) return;
+let d = 0, p = 0, nf = 0;
+const acc = it => { d += it.rows.filter(r => r.status === 'diff').length; p += it.rows.filter(r => r.status === 'partial').length; nf += (it.official && it.official.notFound) ? 1 : 0; };
+if (lastReport.type === 'product') acc(lastReport); else lastReport.items.forEach(acc);
+setSt(nf ? 'wait' : d ? 'diff' : p ? 'partial' : 'ok', nf ? nf + ' не найдено' : (d || p) ? [d ? d + ' расхожд.' : '', p ? p + ' частич.' : ''].filter(Boolean).join(', ') : 'Сверка: совпало');
+}
+/* ==================== ПОДСВЕТКА ==================== */
 function paintListCell(row, marks) {
 const valEl = row.querySelector('.characteristics__property');
 if (!valEl || !marks || !marks.length) return;
 const ul = valEl.querySelector('ul');
 if (ul) {
 const lis = [...ul.querySelectorAll('li')];
-if (lis.length === marks.length) {
-lis.forEach((li, i) => { li.classList.add('kb-li', marks[i].ok ? 'kb-li-ok' : 'kb-li-diff'); });
-return;
-}
+if (lis.length === marks.length) { lis.forEach((li, i) => { li.classList.add('ak-li', marks[i].ok ? 'ak-li-ok' : 'ak-li-diff'); }); return; }
 }
 const div = document.createElement('div');
-div.className = 'kb-marks';
+div.className = 'ak-marks';
 div.style.marginTop = '4px';
 div.innerHTML = marksHtml(marks);
 valEl.parentNode && valEl.parentNode.insertBefore(div, valEl.nextSibling);
 }
-
 function highlightProductPage(rows) {
 document.querySelectorAll('.characteristics__row, .spec-row, .product-specs li').forEach(row => {
-row.classList.remove('kb-row-diff', 'kb-row-ok', 'kb-row-partial');
-row.querySelectorAll('.kb-status,.kb-showbtn,.kb-marks').forEach(n => n.remove());
-row.querySelectorAll('li').forEach(li => li.classList.remove('kb-li', 'kb-li-ok', 'kb-li-diff'));
+row.classList.remove('ak-row-diff', 'ak-row-ok', 'ak-row-partial');
+row.querySelectorAll('.ak-inline,.ak-marks').forEach(n => n.remove());
+row.querySelectorAll('li').forEach(li => li.classList.remove('ak-li', 'ak-li-ok', 'ak-li-diff'));
 });
 document.querySelectorAll('.characteristics__row, .spec-row, .product-specs li').forEach(row => {
-const name = textOf(row.querySelector('.characteristics__name, .spec-name, dt, .name'));
+const n = row.querySelector('.characteristics__name, .spec-name, dt, .name'); if (!n) return;
+const name = textOf(n);
 const field = findFieldByName(name);
 const rec = rows.find(r => (field && r.id === field.id) || normName(r.name) === normName(name));
 if (!rec || rec.status === 'only_ours' || rec.status === 'only_off') return;
-row.classList.add(rec.status === 'diff' ? 'kb-row-diff' : (rec.status === 'partial' ? 'kb-row-partial' : 'kb-row-ok'));
+row.classList.add(rec.status === 'diff' ? 'ak-row-diff' : rec.status === 'partial' ? 'ak-row-partial' : 'ak-row-ok');
 if (rec.items) paintListCell(row, rec.items.ours);
-const target = row.querySelector('.characteristics__name, .spec-name, dt, .name') || row;
-const st = document.createElement('span');
-st.className = 'kb-status';
-st.textContent = miniIcon(rec.status);
-st.title = statusTitle(rec.status);
-const btn = document.createElement('button');
-btn.type = 'button';
-btn.className = 'kb-showbtn';
-btn.textContent = 'оф.';
-btn.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); showSpecPop(btn, rec); };
-target.appendChild(st);
-target.appendChild(btn);
+n.appendChild(makeInline(rec));
 });
 }
-
+/* в ячейках сравнения списки не рисуются — только подсветка и бейдж, детали в попапе */
 function highlightCompare(packs) {
 document.querySelectorAll(CMP_ROW_SEL).forEach(row => {
 const name = textOf(row.querySelector(CMP_NAME_SEL));
 const field = findFieldByName(name);
-if (!field) return;
 [...row.querySelectorAll(CMP_CELL_SEL)].forEach((cell, i) => {
 const pack = packs[i]; if (!pack) return;
-cell.querySelectorAll('.kb-status,.kb-showbtn,.kb-marks').forEach(n => n.remove());
-cell.classList.remove('kb-cell-ok', 'kb-cell-diff', 'kb-cell-partial');
-cell.querySelectorAll('li').forEach(li => li.classList.remove('kb-li', 'kb-li-ok', 'kb-li-diff'));
+cell.querySelectorAll('.ak-inline,.ak-marks').forEach(n => n.remove());
+cell.classList.remove('ak-cell-ok', 'ak-cell-diff', 'ak-cell-partial');
+cell.querySelectorAll('li').forEach(li => li.classList.remove('ak-li', 'ak-li-ok', 'ak-li-diff'));
 if (pack.session && pack.session.found === false) return;
-const rec = pack.rows.find(r => r.id === field.id || normName(r.name) === normName(name));
+const rec = pack.rows.find(r => (field && r.id === field.id) || normName(r.name) === normName(name));
 if (!rec || rec.status === 'only_ours' || rec.status === 'only_off') return;
-cell.classList.add(rec.status === 'diff' ? 'kb-cell-diff' : (rec.status === 'partial' ? 'kb-cell-partial' : 'kb-cell-ok'));
-if (rec.items) {
-const div = document.createElement('div');
-div.className = 'kb-marks';
-div.style.marginTop = '4px';
-div.innerHTML = marksHtml(rec.items.ours);
-cell.appendChild(div);
-}
-const st = document.createElement('span');
-st.className = 'kb-status';
-st.textContent = miniIcon(rec.status);
-st.title = statusTitle(rec.status);
-const btn = document.createElement('button');
-btn.type = 'button';
-btn.className = 'kb-showbtn';
-btn.textContent = 'оф.';
-btn.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); showSpecPop(btn, rec); };
-cell.appendChild(st);
-cell.appendChild(btn);
+cell.classList.add(rec.status === 'diff' ? 'ak-cell-diff' : rec.status === 'partial' ? 'ak-cell-partial' : 'ak-cell-ok');
+cell.appendChild(makeInline(rec));
 });
 });
 }
-
+/* ==================== ЗАПУСК ==================== */
 async function runProduct() {
 const title = textOf(document.querySelector('h1')) || document.title;
 const model = extractModel(title) || extractModel(location.pathname);
 const ours = parseOursDocument(document);
-setBody(`<div class="kb-meta">Модель: <b>${escapeHtml(model || 'Не определена')}</b>. Ищу на ru.asko.com...</div>`);
+setBody('<div class="ak-meta">Модель: <b>' + escapeHtml(model || 'Не определена') + '</b>. Ищу на ru.asko.com...</div>');
+setSt('wait', 'Сверка: ищу…');
 let official;
 try {
 official = await Promise.race([
-loadOfficial(model, msg => setBody(`<div class="kb-meta">${escapeHtml(msg)}</div>`)),
+loadOfficial(model, msg => setBody('<div class="ak-meta">' + escapeHtml(msg) + '</div>')),
 new Promise(res => setTimeout(() => res({ notFound: true, specs: {}, error: 'timeout', model, attempts: [{ u: 'timeout', r: 'Превышено время ожидания' }] }), OVERALL_TIMEOUT))
 ]);
-} catch (e) {
-official = { notFound: true, specs: {}, error: String(e), model };
-}
+} catch (e) { official = { notFound: true, specs: {}, error: String(e), model }; }
 const rows = compareSpecs(ours, official.specs || {});
 highlightProductPage(rows);
-panelPops = [];
-lastReport = { type: 'product', title, model, url: official.url || location.href, rows };
-setBody(renderProductBlock(title, model, official, rows));
-bindPanelPops();
-const t = document.getElementById('asko-spec-toggle');
-if (t) {
-const d = rows.filter(r => r.status === 'diff').length;
-const p = rows.filter(r => r.status === 'partial').length;
-t.className = official.notFound ? 'wait' : (d ? 'diff' : (p ? 'partial' : (rows.some(r => r.status === 'ok') ? 'ok' : '')));
-const parts = [];
-if (d) parts.push(d + ' расхожд.');
-if (p) parts.push(p + ' частич.');
-t.textContent = official.notFound ? 'Сверка: не найдено' : (parts.length ? `Сверка: ${parts.join(', ')}` : 'Сверка: совпало');
+lastReport = { type: 'product', title, model, url: official.url || location.href, rows, official };
+renderReport(); updateStatus(); $('ak-panel').classList.add('open');
 }
-document.getElementById('asko-spec-panel').classList.add('open');
-}
-
 async function runCompare() {
-setBody('<div class="kb-meta">Ищу товары на странице сравнения…</div>');
+setSt('wait', 'Сверка: сравнение…');
+setBody('<div class="ak-meta">Ищу товары на странице сравнения…</div>');
 const items = await waitCompareItems();
-if (!items.length) { setBody('<div class="kb-meta">Товары для сравнения не найдены</div>'); return; }
-const blocks = [], packs = [];
-let anyDiff = 0, anyPartial = 0, notFound = 0;
-panelPops = [];
-const compareItems = [];
+if (!items.length) { setBody('<div class="ak-warn">Товары для сравнения не найдены</div>'); setSt('', 'Сверка ASKO'); return; }
+const packs = [], compareItems = [];
 for (let i = 0; i < items.length; i++) {
 const item = items[i];
 const model = item.model || extractModel(item.title);
-setBody(`<div class="kb-meta">Проверка ${i + 1}/${items.length}: <b>${escapeHtml(model || item.title)}</b>…</div>`);
+setBody('<div class="ak-meta">Проверка ' + (i + 1) + '/' + items.length + ': <b>' + escapeHtml(model || item.title) + '</b>…</div>');
 let official;
 try { official = await loadOfficial(model); }
 catch (e) { official = { notFound: true, specs: {}, error: String(e), model }; }
-if (official.notFound) notFound++;
 const rows = compareSpecs(item.specs || {}, official.specs || {});
-anyDiff += rows.filter(r => r.status === 'diff').length;
-anyPartial += rows.filter(r => r.status === 'partial').length;
 packs.push({ rows, session: { url: official.url || '', found: !official.notFound } });
-compareItems.push({ title: item.title, model, href: item.href, rows });
-blocks.push(renderProductBlock(item.title, model, official, rows));
+compareItems.push({ title: item.title, model, href: item.href, rows, official });
 }
 highlightCompare(packs);
 lastReport = { type: 'compare', items: compareItems };
-setBody(blocks.join('') + `<button type="button" class="kb-csv-btn" data-act="csv-compare">⬇ Скачать общий отчёт по сравнению (CSV)</button>`);
-bindPanelPops();
-const t = document.getElementById('asko-spec-toggle');
-if (t) {
-t.className = anyDiff ? 'diff' : (anyPartial ? 'partial' : (anyDiff === 0 && anyPartial === 0 && notFound === 0 ? 'ok' : 'wait'));
-const parts = [];
-if (anyDiff) parts.push(anyDiff + ' расхожд.');
-if (anyPartial) parts.push(anyPartial + ' частич.');
-if (notFound) parts.push(notFound + ' не найдено');
-t.textContent = parts.length ? `Сверка: ${parts.join(', ')}` : 'Сверка: совпало';
+renderReport(); updateStatus(); $('ak-panel').classList.add('open');
 }
-document.getElementById('asko-spec-panel').classList.add('open');
-}
-
-async function runNow() {
-document.getElementById('asko-spec-panel').classList.add('open');
-if (location.pathname.includes('/compare/')) await runCompare();
-else await runProduct();
-}
-
-function bindPanelActions() {
-document.getElementById('kb-spec-body').addEventListener('click', e => {
-const btn = e.target.closest('[data-act]');
-if (!btn) return;
-const act = btn.getAttribute('data-act');
-if (act === 'csv-product') {
-downloadProductCsv();
-btn.textContent = '✓ Скачано';
-setTimeout(() => { btn.textContent = '⬇ Скачать отчёт CSV'; }, 2000);
-} else if (act === 'csv-compare') {
-downloadCompareCsv();
-btn.textContent = '✓ Скачано';
-setTimeout(() => { btn.textContent = '⬇ Скачать общий отчёт по сравнению (CSV)'; }, 2000);
-}
-});
-}
-
+async function runNow() { $('ak-panel').classList.add('open'); if (location.pathname.includes('/compare/')) await runCompare(); else await runProduct(); }
 function init() {
 if (!location.hostname.includes('asko-russia.ru')) return;
-ensureUI();
-bindPanelActions();
 try { GM_registerMenuCommand('Сверить с ru.asko.com', runNow); } catch (e) {}
+setSt('', 'Сверка ASKO v' + SCRIPT_VERSION);
 }
-
 init();
 })();
