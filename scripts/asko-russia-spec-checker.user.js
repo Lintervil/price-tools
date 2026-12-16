@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ASKO: сверка характеристик (russia ↔ official)
 // @namespace    asko-russia.spec-checker
-// @version      2.0.1
-// @description  Сверка asko-russia.ru с ru.asko.com: тёмный UI, запуск по кнопке, серия из шапки, программы и настройки по спискам, мотор (инверторный = бесщёточный), сушилки, читаемая подсветка списков, CSV
+// @version      2.2.0
+// @description  Сверка asko-russia.ru с ru.asko.com для ВСЕХ категорий: тёмный UI, запуск по кнопке, поиск признака по названию нашего поля во всех списках оф. («Настройки», «Дополнительные опции», «Типы сушки», «Программы»…), мотор=инвертор/бесщёточный, объём↔размер барабана, дверца↔шарниры+загрузка, протечки оранжевым, читаемая подсветка списков, CSV
 // @author       internal
 // @match        https://asko-russia.ru/*
 // @match        https://www.asko-russia.ru/*
@@ -20,7 +20,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const SCRIPT_VERSION = '2.0.1';
+const SCRIPT_VERSION = '2.2.0';
 const OFFICIAL_ORIGIN = 'https://ru.asko.com';
 const GM_FETCH_TIMEOUT = 20000;
 const OVERALL_TIMEOUT = 60000;
@@ -99,26 +99,26 @@ F('hood_energy_year', ['Годовое потребление электроэн
 F('hood_light_power', ['Мощность освещения, Вт'], ['Общая мощность подсветки', 'Мощность освещения, Вт']),
 F('duct_d', ['Диаметр воздуховода, мм'], ['Диаметр воздуховода']),
 F('oven_kind', ['Вид'], ['Тип духовки']),
-F('oven_volume', ['Объем, л'], ['Объем, л']),
+F('oven_volume', ['Объем, л'], ['Объем, л', 'Размер барабана', 'Объем барабана']),
 F('oven_temp_max', ['Максимальная температура, °С', 'Максимальная температура, °C'], ['Максимальная температура в духовке, °C', 'Максимальная температура, °C']),
 F('oven_probe', ['Точный термощуп (Celsius Cooking™)', 'Термощуп'], ['Термозонд']),
 F('oven_energy', ['Потребление электроэнергии (вентиляционный нагрев), кВт⋅ч'], ['Потребление электроэнергии (вентиляционный нагрев), кВтч']),
 F('oven_rails', ['Телескопические направляющие'], ['Направляющие для противней', 'Телескопические направляющие']),
 F('oven_door_glass', ['Количество стекол дверцы'], ['Количество стекол дверцы']),
 F('oven_cool_fan', ['Вентилятор охлаждения'], ['Система вентилятора']),
-F('oven_door', ['Дверца'], ['Температура поверхности дверцы']),
+F('oven_door', ['Дверца'], ['Расположение дверных шарниров', 'Тип загрузки', 'Температура поверхности дверцы']),
 F('oven_soft_door', ['Плавное движение дверцы'], ['Шарнир дверцы']),
-F('oven_light', ['Освещение'], ['Освещение']),
+F('oven_light', ['Освещение', 'Подсветка'], ['Освещение', 'Освещение барабана Load Light™', 'Подсветка']),
 F('oven_calib', ['Калибровка температуры'], ['Калибровка температуры']),
 F('oven_levels', ['Уровни приготовления, шт.'], ['Количество уровней для выпечки']),
 F('oven_mw_power', ['Мощность микроволн, Вт'], ['Мощность микроволн, Вт']),
 F('oven_stirrer', ['Распределение волн без вращающегося стола'], ['Технология генерации микроволн']),
-F('oven_programs_count', ['Автоматические программы, шт', 'Автоматические программы, шт.'], ['Автоматические программы']),
+F('oven_programs_count', ['Автоматические программы, шт', 'Автоматические программы, шт.'], ['Автоматические программы', 'Количество программ', 'Количество стандартных программ']),
 F('oven_modes_count', ['Число режимов', 'Режимы нагрева, шт.'], ['Число режимов']),
 F('oven_complect', ['Комплектация'], ['Приборы в комплекте', 'Комплектация']),
 F('fridge_super_cool', ['Быстрое охлаждение (Super Сool)', 'Быстрое охлаждение (Super Cool)', 'Super Cool'], ['Super Cool']),
 F('fridge_defrost', ['Система размораживания'], ['No Frost']),
-F('fridge_vol', ['Общий полезный объем, л', 'Полезный объем, л'], ['Полезный объем', 'Полезный объем холодильного отделения']),
+F('fridge_vol', ['Общий полезный объем, л', 'Полезный объем, л'], ['Полезный объем', 'Полезный объем холодильного отделения', 'Размер барабана', 'Объем барабана']),
 F('fridge_multibox', ['Многофункциональный контейнер (MultiBox)'], ['Контейнер для хранения сыра и масла']),
 F('fridge_door_shelves', ['Количество полок на дверце'], ['Дверные полки']),
 F('fridge_bottle_shelf', ['Полка для бутылок на дверце'], ['Дверная полка для бутылок']),
@@ -126,38 +126,44 @@ F('fridge_humidity', ['Автоматический контроль влажн�
 F('fridge_shelves', ['Количество полок, шт'], ['Количество съемных полок, шт.', 'Стеклянные полки, шт.']),
 F('fridge_fresh', ['Зона свежести'], ['Зона свежести']),
 F('fridge_adaptive', ['Адаптивный температурный контроль'], ['Адаптивный контроль температуры']),
-F('fridge_alarm', ['Звуковая сигнализация', 'Световой сигнал о превышении температуры'], ['Сигнализация открытой двери']),
+F('fridge_alarm', ['Звуковая сигнализация', 'Световой сигнал о превышении температуры', 'Звуковой сигнал'], ['Сигнализация открытой двери', 'Индикация завершения программы', 'Звуковой сигнал']),
 F('fridge_alarm_types', ['Звуковая сигнализация', 'Световой сигнал о превышении температуры'], ['Сигнализация открытой двери']),
-F('fridge_feet', ['Регулировка ножек по высоте'], ['Ножки']),
-F('fridge_hinge', ['Дверной упор', 'Перенавешиваемая дверь'], ['Расположение дверных шарниров']),
+F('fridge_feet', ['Регулировка ножек по высоте'], ['Ножки', 'Регулируемые ножки']),
+F('fridge_hinge', ['Дверной упор', 'Перенавешиваемая дверь', 'Дверца'], ['Расположение дверных шарниров', 'Тип загрузки']),
 F('fridge_climate', ['Климатический класс', 'Климатический классс'], ['Климатический класс']),
 F('fridge_energy_year', ['Годовое потребление электроэнергии, кВтч'], ['Ориентировочное годовое потребление электроэнергии, кВтч', 'Годовое потребление электроэнергии, кВтч']),
 F('fridge_refrigerant', ['Хладагент'], ['Хладагент']),
-F('fridge_compressors', ['Компрессор', 'Тип компрессора'], ['Тип компрессора']),
+F('fridge_compressors', ['Компрессор', 'Тип компрессора', 'Мотор'], ['Тип компрессора', 'Мотор']),
 F('dw_spray', ['Зоны подачи воды (Spray™), шт.'], ['Количество зон подачи воды']),
 F('dw_scs', ['Система самоочистки'], ['Система самоочистки Super Cleaning System™']),
 F('dw_8steel', ['8 стальных элементов (8Steel™)', '8 стальных элементов'], ['8 стальных элементов']),
-F('dw_delay', ['Отложенный старт'], ['Отсрочка старта']),
+F('dw_delay', ['Отложенный старт', 'Таймер отсрочки старта'], ['Отсрочка старта']),
 F('dw_door_open', ['Открывание двери'], ['Система сушки']),
 F('dw_leak', ['Защита от протечек (AquaSafe™)', 'Защита от протечек'], ['Защита от протечек AquaSafe™', 'Система защиты от протечек AquaSafe™', 'Герметичное основание с защитой от протечек', 'Система Aqua safe']),
 F('dw_salt_ind', ['Индикатор наличия соли и ополаскивателя'], ['Индикация наличия ополаскивателя', 'Индикатор наличия соли']),
-F('dw_statuslight', ['Индикатор окончания цикла (StatusLight™)'], ['StatusLight', 'Индикатор состояния StatusLight™']),
+F('dw_statuslight', ['Индикатор окончания цикла (StatusLight™)', 'Индикация времени до завершения программы'], ['StatusLight', 'Индикатор состояния StatusLight™', 'Индикация времени до конца программы']),
 F('dw_antisiphon', ['Встроенный антисифон'], ['Встроенный антисифон']),
 F('dw_rear_leg', ['Регулируемая задняя ножка'], ['Задняя ножка, регулируемая спереди', 'Регулируемая задняя ножка']),
 F('dw_pressure', ['Требуемое давление воды при заливе, МПа'], ['Требуемое давление воды при заливе, МПа']),
-F('dw_temp_max', ['Максимальная температура, °С', 'Максимальная температура, °C'], ['Макс. температура воды на заливе, °C', 'Максимальная температура, °С']),
+F('dw_temp_max', ['Максимальная температура, °С', 'Максимальная температура, °C', 'Температура воды'], ['Макс. температура воды на заливе, °C', 'Максимальная температура, °С', 'Диапазон температур']),
 F('dw_hoses', ['Длина заливного / сливного шланга, м'], ['Длина заливного / сливного шланга, см']),
 F('dw_energy_cycle', ['Энергопотребление, кВт/ цикл'], ['Потребление электроэнергии — Нормальная программа, кВтч']),
 F('dw_water_cycle', ['Расход воды на цикл, л'], ['Расход воды']),
 F('dw_water_year', ['Расход воды в год, л'], ['Расход воды за год']),
 F('dw_zones_boost', ['Зоны усиленной мойки'], ['Система очистки']),
 F('dw_complect', ['Комплектация'], ['Комплектация', 'Приборы в комплекте']),
+F('dw_drum_vol', ['Объем, л', 'Объем барабана, л'], ['Размер барабана', 'Объем барабана']),
+F('dw_drum_light', ['Подсветка барабана', 'Подсветка'], ['Освещение барабана Load Light™', 'Освещение барабана', 'Подсветка']),
+F('dw_drum_mat', ['Материал барабана', 'Барабан'], ['Барабан', 'Бак']),
+F('dw_motor', ['Мотор'], ['Мотор']),
+F('dw_params', ['Настройка параметров', 'Настройки параметров'], ['Настройки', 'Опции и режимы', 'Дополнительные опции']),
 F('capacity', ['Максимальная загрузка, кг', 'Загрузка белья, кг', 'Загрузка, кг', 'Вместимость комплектов'], ['Максимальная загрузка', 'Загрузка', 'Вместимость']),
 F('wm_programs_count', ['Количество программ', 'Количество программ сушки'], ['Количество программ', 'Количество стандартных программ']),
 F('wm_time_left', ['Индикация времени до завершения программы', 'Индикация времени до окончания программы'], ['Индикация времени до конца программы', 'Индикация времени до окончания программы']),
 F('wm_beep', ['Звуковой сигнал', 'Звуковой сигнал окончания программы'], ['Индикация завершения программы', 'Звуковой сигнал', 'Индикация окончания программы']),
-F('dm_params', ['Настройка параметров', 'Настройки параметров'], ['Настройки', 'Опции и режимы']),
-F('wm_delay', ['Отложенный старт', 'Таймер отсрочки старта'], ['Отсрочка старта']),
+F('wm_spin_adj', ['Регулировка скорости отжима', 'Регулировка отжима'], ['Регулировка скорости отжима']),
+F('dm_params', ['Настройка параметров', 'Настройки параметров'], ['Настройки', 'Опции и режимы', 'Дополнительные опции']),
+F('wm_delay', ['Отложенный старт', 'Таймер отсрочки старта', 'Отсрочка старта'], ['Отсрочка старта']),
 F('wm_spin', ['Скорость отжима, об/мин'], ['Скорость отжима', 'Максимальная скорость отжима']),
 F('wm_drum_vol', ['Объем барабана, л', 'Объем, л'], ['Размер барабана', 'Объем барабана']),
 F('wm_drum_light', ['Подсветка барабана', 'Подсветка'], ['Освещение барабана Load Light™', 'Освещение барабана']),
@@ -173,12 +179,12 @@ F('wm_activedrum', ['Уникальная конструкция барабан�
 F('wm_dose', ['Помощник дозировки (DoseAssist)'], ['Dose assist']),
 F('wm_drum_mat', ['Материал барабана', 'Барабан'], ['Барабан', 'Бак']),
 F('wm_motor', ['Мотор'], ['Мотор']),
-F('wm_temp_range', ['Температура воды'], ['Диапазон температур', 'Температура воды']),
+F('wm_temp_range', ['Температура воды', 'Диапазон температур'], ['Диапазон температур', 'Температура воды']),
 F('wm_water_connect', ['Подключение к воде'], ['Подключение к водопроводу', 'Подключение к воде']),
 F('wm_stack', ['Возможность установки в колонну', 'Простая установка в колонну'], ['Простая установка сушильной машины на стиральную машину']),
 F('wm_heater', ['Мощность нагрева, кВт'], ['Мощность нагревателя']),
 F('wm_modes', ['Режимы стирки'], ['Режимы стирки']),
-F('wm_settings', ['Настройки'], ['Настройки']),
+F('wm_settings', ['Настройки'], ['Настройки', 'Дополнительные опции']),
 F('wm_feet', ['Регулируемые ножки'], ['Регулируемые ножки']),
 F('wm_sensi', ['Адаптивная стирка (Sensi Save 2.0)', 'Адаптивная стирка'], ['Sensi Save 2.0 - регулировка уровня воды в зависимости от загрузки', 'Sensi Save 2.0']),
 F('wm_ads', ['Автоматическое дозирование моющих средств', 'Автодозирование'], ['Система автоматического дозирования моющих средств (ADS)', 'Система Auto Dose', 'Dose assist']),
@@ -191,13 +197,17 @@ F('wm_load_type', ['Загрузка', 'Тип загрузки'], ['Тип за
 ];
 const DIM_IDS = new Set(['width', 'height', 'depth', 'wm_door_diam']);
 const LONG_LIST_IDS = new Set(['wm_modes', 'wm_settings', 'dw_zones_boost', 'fridge_alarm_types', 'hood_light_list', 'hood_grease_list', 'dw_complect', 'oven_complect', 'dm_condensate']);
-const LIST_SUBSET_IDS = new Set(['dm_params']);
+const LIST_SUBSET_IDS = new Set(['dm_params', 'dw_params']);
 const MM_NAME_RE = /мм|mm/i;
 const HOB_POWER_IDS = new Set(['burner_fl', 'burner_fr', 'burner_rl', 'burner_rr', 'burner_left']);
 const ZONE_SIZE_IDS = new Set(['zone_fl_cm', 'zone_fr_cm', 'zone_rl_cm', 'zone_rr_cm', 'zone_left_cm']);
 const POWER_CONN_IDS = new Set(['power_conn', 'wm_heater']);
-const MOTOR_IDS = new Set(['wm_motor', 'hood_motor']);
-const PRESENCE_IDS = new Set(['fridge_bottle_shelf', 'fridge_humidity', 'fridge_feet', 'fridge_alarm', 'oven_rails', 'oven_cool_fan', 'oven_soft_door', 'oven_probe', 'dw_scs', 'oven_stirrer', 'fridge_adaptive', 'wm_stack', 'dw_antisiphon', 'wm_feet', 'wm_sensi', 'wm_ads', 'wm_individual', 'wm_wifi', 'child_lock', 'wm_drum_light', 'wm_time_left', 'wm_beep']);
+const MOTOR_IDS = new Set(['wm_motor', 'hood_motor', 'dw_motor', 'fridge_compressors']);
+const PRESENCE_IDS = new Set(['fridge_bottle_shelf', 'fridge_humidity', 'fridge_feet', 'fridge_alarm', 'oven_rails', 'oven_cool_fan', 'oven_soft_door', 'oven_probe', 'dw_scs', 'oven_stirrer', 'fridge_adaptive', 'wm_stack', 'dw_antisiphon', 'wm_feet', 'wm_sensi', 'wm_ads', 'wm_individual', 'wm_wifi', 'child_lock', 'wm_drum_light', 'wm_time_left', 'wm_beep', 'oven_light', 'dw_drum_light', 'wm_spin_adj']);
+/* все списковые поля оф. сайта — независимо от категории техники */
+const OFF_LIST_KEYS = ['настройки', 'дополнительные опции', 'дополнительные функции', 'опции и режимы', 'типы сушки', 'программы сушки', 'специальные программы', 'основные программы', 'программы', 'режимы стирки', 'режимы', 'функции', 'технологии', 'свойства и опции', 'безопасность и уход', 'управление', 'конструкция и исполнение', 'система очистки', 'системы', 'особенности', 'приборы в комплекте', 'комплектация'];
+const SPEC_OUR_NAMES = new Set();
+SPEC_FIELDS.forEach(f => f.namesOurs.forEach(n => SPEC_OUR_NAMES.add(normName(n))));
 const VALUE_ALIASES = {
 '*': { 'да': ['да', 'есть', 'yes', '+', 'вкл'], 'нет': ['нет', 'отсутствует', 'no', '—', '-', 'нет.'] },
 type: { 'электрическая': ['электрическая', 'мультифункциональная', 'компактная духовка с функцией свч', 'hi-light', 'hilight'], 'индукционная': ['индукционная', 'индукция'], 'газовая': ['газовая', 'газ'], 'встраиваемая': ['встраиваемая', 'полностью встраиваемая'] },
@@ -214,6 +224,7 @@ dw_salt_ind: { 'да': ['да', 'есть', 'сообщение на диспл�
 fridge_defrost: { 'автоматическая': ['автоматическая', 'no frost в холодильном отделении', 'в холодильном отделении'] },
 dw_door_open: { 'автоматическое': ['автоматическое', 'auto door open drying'] },
 dm_type: { 'тепловой насос': ['тепловой насос', 'конденсационная'] },
+wm_spin_adj: { 'да': ['регулируемый', 'регулируемая', 'есть', 'да'] },
 collection: { 'classic': ['classic', 'классика (classic)', 'классика'], 'essence': ['essence', 'эссенция (essence)', 'эссенция'], 'logic': ['logic', 'лоджик (logic)', 'лоджик'], 'style+': ['style+', 'style plus', 'стайл+'], 'style': ['style', 'стайл'], 'craft': ['craft', 'крафт'], 'elements': ['elements', 'элементс'] },
 display: { 'tft': ['tft', 'цветной (tft)', 'tft дисплей с сенсорными кнопками'], 'lcd': ['lcd', 'жк-дисплей', 'жк', 'светодиодный с иконками (icon led)'] }
 };
@@ -245,7 +256,7 @@ return null;
 }
 function getByNames(map, names) { const k = getKeyName(map, names); return k ? map[k] : null; }
 function findFieldByName(name) { return SPEC_FIELDS.find(f => f.namesOurs.concat(f.namesOff).some(n => normName(n) === normName(name))); }
-function isYesValue(s) { return /^(да|есть|yes|\+|включено)(\s*,|\s|$)/i.test(String(s || '').trim()); }
+function isYesValue(s) { return /^(да|есть|yes|\+|включено|регулируем)(\s*,|\s|$)/i.test(String(s || '').trim()); }
 function isNoValue(s) { return /^(нет|отсутствует|no|—|-)(\s*,|\s|$)/i.test(String(s || '').trim()); }
 function normValue(raw, fieldId) {
 const vn = normName(stripDecor(raw)).replace(/\s*\/\s*/g, '/');
@@ -254,17 +265,13 @@ for (const [canon, list] of Object.entries(dict)) { if (list.some(x => normName(
 }
 return vn.replace(/\bесть\b/g, 'да').replace(/\s+/g, ' ').trim();
 }
-/* инверторный ≡ бесщёточный ≡ brushless ≡ inverter ≡ eco silence drive */
 function motorClass(s) {
 const t = normName(s);
 if (/инвертор|inverter|бесщеточ|бесщёточ|brushless|eco ?silence|silent ?power|efficient (silent )?drive|hiiliharjaton|без щеток/.test(t)) return 'inv';
 if (/коллектор|brushed|щеточн/.test(t)) return 'coll';
 return t;
 }
-function isMotorField(field) {
-if (!field) return false;
-return MOTOR_IDS.has(field.id) || /мотор|двигател/i.test(field.namesOurs[0] || '');
-}
+function isMotorField(field) { return field && (MOTOR_IDS.has(field.id) || /мотор|двигател|компрессор/i.test(field.namesOurs[0] || '')); }
 function toCm(raw, name) {
 const nums = parseAllNumbers(raw);
 if (!nums.length) return null;
@@ -307,9 +314,15 @@ if (/см|cm/i.test(name || '')) return n * 10;
 if (/\bм\b/i.test(name || '')) return n * 1000;
 return n >= 500 ? n : (n >= 20 ? n * 10 : n * 1000);
 }
+/* наши списки: режем и по одиночному «/» тоже */
 function splitLongList(text) {
 const s = String(text || '').replace(/<li[^>]*>/gi, '\n• ').replace(/<\/li>/gi, '').replace(/<\/?ul[^>]*>/gi, '').replace(/<br\s*\/?>/gi, '\n');
-return s.split(/\s*(?:\n|\/|;|\.\s*,)\s*/).map(p => p.replace(/^[\s•\-\–\—\*]+/, '').replace(/[\s.,]+$/, '').replace(/\s+/g, ' ').trim()).filter(p => p.length >= 2);
+return s.split(/\s*(?:\n|\/|;|\.\s*,|,\s+)\s*/).map(p => p.replace(/^[\s•\-\–\—\*]+/, '').replace(/[\s.,]+$/, '').replace(/\s+/g, ' ').trim()).filter(p => p.length >= 2);
+}
+/* оф. списки: « / » с пробелами — разделитель; «Микс/Синтетика» остаётся целым */
+function splitOfficialList(text) {
+const s = String(text || '').replace(/<li[^>]*>/gi, '\n• ').replace(/<\/li>/gi, '').replace(/<\/?ul[^>]*>/gi, '').replace(/<br\s*\/?>/gi, '\n');
+return s.split(/\s*(?:\n|;|\s+\/\s+|,\s+|\.\s*,)\s*/).map(p => p.replace(/^[\s•\-\–\—\*]+/, '').replace(/[\s.,]+$/, '').replace(/\s+/g, ' ').trim()).filter(p => p.length >= 2);
 }
 function extractItemTitle(item) {
 const s = String(item || '');
@@ -317,12 +330,8 @@ const m = s.match(/^([^:;\.\–\—]{2,60}?)(?:\s*[:;]\s*|\s+[-–—]\s+|$)/);
 if (m && m[1] && m[1].length >= 2) return normName(m[1]);
 return normName(s);
 }
-function stemWord(w) {
-return normName(w).split(/\s+/)[0].replace(/(режим|программа|стирка|сушка)$/, '').replace(/(ый|ий|ой|ая|яя|ое|ее|ье|ь|й)$/, '');
-}
-function stemRu(w) {
-return w.replace(/(ами|ями|ого|его|ому|ему|ыми|ими|ой|ей|ая|яя|ое|ее|ые|ие|ый|ий|ов|ев|ом|ем|ам|ям|ах|ях|у|ю|а|я|ы|и|е|о|ь|й)$/, '');
-}
+function stemWord(w) { return normName(w).split(/\s+/)[0].replace(/(режим|программа|стирка|сушка)$/, '').replace(/(ый|ий|ой|ая|яя|ое|ее|ье|ь|й)$/, ''); }
+function stemRu(w) { return w.replace(/(ами|ями|ого|его|ому|ему|ыми|ими|ой|ей|ая|яя|ое|ее|ые|ие|ый|ий|ов|ев|ом|ем|ам|ям|ах|ях|у|ю|а|я|ы|и|е|о|ь|й)$/, ''); }
 function tokens(s) { return normName(s).split(/[^а-яеa-z0-9]+/).filter(t => t.length > 2).map(stemRu); }
 function itemSimilar(a, b) {
 const na = normName(a), nb = normName(b);
@@ -343,21 +352,15 @@ if (a.includes(b) || b.includes(a)) return true;
 const short = a.length < b.length ? a : b, long = a.length < b.length ? b : a;
 if (short.length >= 3 && long.startsWith(short.replace(/ый|ая|ое|ой|режим|режима|режиму$/g, ''))) return true;
 const wa = a.split(/\s+/).length, wb = b.split(/\s+/).length;
-if (wa === 1 || wb === 1) {
-const sa = stemWord(a), sb = stemWord(b);
-if (sa.length >= 3 && sb.length >= 3 && (sa.startsWith(sb) || sb.startsWith(sa))) return true;
-}
+if (wa === 1 || wb === 1) { const sa = stemWord(a), sb = stemWord(b); if (sa.length >= 3 && sb.length >= 3 && (sa.startsWith(sb) || sb.startsWith(sa))) return true; }
 return itemSimilar(a, b);
 }
 function compareLongLists(a, b) {
-const A = splitLongList(a), B = splitLongList(b);
+const A = splitLongList(a), B = splitOfficialList(b);
 if (!A.length && !B.length) return { status: null, items: { ours: [], off: [] } };
 const Aitems = A.map(t => ({ text: t, title: extractItemTitle(t), ok: false }));
 const Bitems = B.map(t => ({ text: t, title: extractItemTitle(t), ok: false }));
-Aitems.forEach(ai => {
-const j = Bitems.findIndex(bj => !bj.ok && (titlesSimilar(ai.title, bj.title) || itemSimilar(ai.text, bj.text)));
-if (j >= 0) { ai.ok = true; Bitems[j].ok = true; }
-});
+Aitems.forEach(ai => { const j = Bitems.findIndex(bj => !bj.ok && (titlesSimilar(ai.title, bj.title) || itemSimilar(ai.text, bj.text))); if (j >= 0) { ai.ok = true; Bitems[j].ok = true; } });
 const uO = Aitems.filter(m => !m.ok).length, uF = Bitems.filter(m => !m.ok).length;
 let status;
 if (uO === 0 && uF === 0) status = 'ok';
@@ -371,7 +374,6 @@ if (isYesValue(a) && isYesValue(b)) return true;
 if (isNoValue(a) && isNoValue(b)) return true;
 if (isYesValue(a) && isNoValue(b)) return false;
 if (isNoValue(a) && isYesValue(b)) return false;
-/* мотор: инверторный = бесщёточный (для ЛЮБОГО поля «Мотор») */
 if (isMotorField(field)) return motorClass(a) === motorClass(b);
 if (field && field.id === 'wm_quattro') {
 const pa = !isNoValue(a) && String(a).trim() !== '';
@@ -384,7 +386,7 @@ const A = tok(a), B = tok(b);
 return A[0] === B[0] && A[1] === B[1];
 }
 if (field && field.id === 'wm_drain') { const p = s => /насос|pump/.test(normName(s)); if (p(a) && p(b)) return true; }
-if (field && field.id === 'wm_temp_range') {
+if (field && (field.id === 'wm_temp_range' || field.id === 'dw_temp_max')) {
 if (uniDash(a) === uniDash(b)) return true;
 const pa = parseAllNumbers(a), pb = parseAllNumbers(b);
 if (pa.length && pb.length && pa[pa.length - 1] === pb[pb.length - 1]) return true;
@@ -416,7 +418,7 @@ const mb = String(b).split('/').map(x => unitMm(x, b)).filter(x => x != null);
 if (!ma.length || !mb.length || ma.length !== mb.length) return null;
 return ma.every((n, i) => Math.abs(n - mb[i]) < 11);
 }
-if (field && (field.id === 'wm_delay' || field.id === 'dw_delay')) { const pa = parseAllNumbers(a), pb = parseAllNumbers(b); if (!pa.length || !pb.length) return null; return pa[pa.length - 1] === pb[pb.length - 1]; }
+if (field && (field.id === 'wm_delay' || field.id === 'dw_delay')) { const pa = parseAllNumbers(a), pb = parseAllNumbers(b); if (!pa.length || !pb.length) return isYesValue(a) === !isNoValue(b); return pa[pa.length - 1] === pb[pb.length - 1]; }
 if (field && field.id === 'fridge_climate') {
 const ta = [...new Set((String(a).match(/\b(SN|ST|N|T)\b/g) || []).map(s => s.toUpperCase()))].sort();
 const tb = [...new Set((String(b).match(/\b(SN|ST|N|T)\b/g) || []).map(s => s.toUpperCase()))].sort();
@@ -435,9 +437,11 @@ const items = String(a).split(/[,;\n]+/).map(s => norm(s).trim()).filter(Boolean
 return items.length ? items.every(it => nb.includes(it)) : null;
 }
 if (field && field.id === 'fridge_fresh') return (isNoValue(a) === isNoValue(b));
-if (field && field.id === 'fridge_hinge') {
-if (/\/|влево|вправо/.test(String(b))) return isYesValue(a) || /справа|слева|перенавеш/.test(String(a));
-return normValue(a, field.id) === normValue(b, field.id);
+if (field && (field.id === 'dm_door' || field.id === 'fridge_hinge' || field.id === 'oven_door')) {
+const na2 = normName(a), nb2 = normName(b);
+const ourFront = /фронтальн/.test(na2), offFront = /фронтальн/.test(nb2);
+const ourRev = /перенавеш/.test(na2), offRev = /вправо|влево|\//.test(nb2);
+return (ourFront ? offFront : true) && (ourRev ? offRev : true);
 }
 if (field && field.id === 'oven_light') {
 const halA = /галоген/.test(String(a)), halB = /галоген/.test(String(b));
@@ -473,7 +477,7 @@ const normM = s => String(s).toLowerCase().replace(/ё/g, 'е').split(/[,\/;\n]+
 const ma = normM(a), mb = normM(b);
 return ma.length && mb.length && ma.join(',') === mb.join(',');
 }
-if (field && (field.id === 'material' || field.id === 'wm_drum_mat')) {
+if (field && (field.id === 'material' || field.id === 'wm_drum_mat' || field.id === 'dw_drum_mat')) {
 const normMat = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/нерж\.?\s*сталь|нержавейк[аи]|нержавеющ[а-яё]*|inox/g, 'нержавеющая сталь').replace(/\s+и\s+/g, ', ').replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
 const a1 = normMat(a), b1 = normMat(b);
 if (a1 && b1 && (a1 === b1 || a1.replace(/\s/g, '') === b1.replace(/\s/g, ''))) return true;
@@ -743,8 +747,8 @@ return { found: true, specs: parsed.specs, url: url, title: pageTitle, model: mo
 return { notFound: true, specs: {}, error: 'no_matching_card', attempts, model };
 }
 const PRG_KEYS = ['Основные программы', 'Специальные программы', 'Программы', 'Опции и режимы', 'Дополнительные функции'];
-const MODE_KEYS = ['Режимы стирки', 'Настройки', 'Система намачивания белья', 'Типы сушки', 'Программы сушки'];
-const SUBSET_KEYS = ['Настройки', 'Опции и режимы', 'Дополнительные функции', 'Типы сушки', 'Программы сушки'];
+const MODE_KEYS = ['Режимы стирки', 'Настройки', 'Система намачивания белья', 'Типы сушки', 'Программы сушки', 'Опции и режимы', 'Дополнительные функции', 'Дополнительные опции'];
+const SUBSET_KEYS = ['Настройки', 'Опции и режимы', 'Дополнительные функции', 'Дополнительные опции', 'Типы сушки', 'Программы сушки'];
 const MODE_RULES = [
 {id:'ov_trad', our:/^классический нагрев$/, off:/^нагрев снизу\+сверху$/},
 {id:'ov_trad_fan', our:/классический нагрев \+ вентилятор/, off:/нагрев снизу\+сверху\+вентилятор/},
@@ -768,7 +772,7 @@ const MODE_RULES = [
 {id:'ov_dry', our:/^сушка$/, off:/^сушка$/},
 {id:'ov_sabbath', our:/шаббат/, off:/шаббат/},
 {id:'wm_cotton', our:/^хлопок$/, off:/^хлопок$/},
-{id:'wm_mix', our:/микс\/синтетика/, off:/микс\/синтетика/},
+{id:'wm_mix', our:/микс\/синтетика|микс синтетика/, off:/микс\/синтетика|микс синтетика/},
 {id:'wm_eco', our:/экономичная стирка|эко стирка 40|эко 40/, off:/эко 40/},
 {id:'wm_sport', our:/^спорт$/, off:/спорт/},
 {id:'wm_quick', our:/^быстрая$/, off:/быстрый режим|quick/},
@@ -787,10 +791,11 @@ const MODE_RULES = [
 {id:'wm_white', our:/белое белье|стирка белого/, off:/белое белье|белый хлопок/},
 {id:'wm_color', our:/цветное белье/, off:/цветное белье/},
 {id:'wm_outdoor', our:/верхняя одежда/, off:/верхняя одежда/},
-{id:'wm_delic', our:/деликатная стирка/, off:/деликатное белье/},
-{id:'wm_wool', our:/шерсть\/ручная/, off:/стирка шерсти\/ручная стирка/},
+{id:'wm_delic', our:/деликатная стирка|деликатное белье/, off:/деликатное белье|деликатная стирка/},
+{id:'wm_wool', our:/шерсть\/ручная|шерсть ручная|ручная стирка/, off:/стирка шерсти\/ручная стирка|шерсть\/ручная/},
+{id:'wm_timed', our:/стирка по времени|^по времени$/, off:/стирка по времени|по времени/},
 {id:'dw_intens', our:/^интенсивная$/, off:/^интенсивная$/},
-{id:'dw_quick', our:/^быстрая мойка$/, off:/быстр/},
+{id:'dw_quick', our:/^быстрая/, off:/быстр|quick|schnell|kurz/},
 {id:'dw_eco', our:/^эко$/, off:/экологичная/},
 {id:'dw_daily', our:/^ежедневная$/, off:/^ежедневная$/},
 {id:'dw_sani', our:/гигиеничная/, off:/гигиена/},
@@ -811,14 +816,14 @@ const PRESENCE_RULES = [
 ];
 function grabItems(offMap, keys) {
 const items = [];
-keys.forEach(k => { const v = getByNames(offMap, [k]); if (v) String(v).split(/\/|;|\n|\.\s*,/).forEach(s => { const t = s.trim(); if (t) items.push({ raw: t, n: normName(t) }); }); });
+keys.forEach(k => { const v = getByNames(offMap, [k]); if (v) splitOfficialList(v).forEach(t => items.push({ raw: t, n: normName(t), key: k })); });
 return items;
 }
 function findOfficialSnippet(offMap, needRe) {
 for (const [k, v] of Object.entries(offMap)) {
 if (needRe.test(normName(k))) return { key: k, val: v };
 if (needRe.test(normName(v))) {
-const parts = String(v).split(/\/|;|\n|\.\s*,/).map(s => s.trim()).filter(Boolean);
+const parts = splitOfficialList(v);
 const hit = parts.find(p => needRe.test(normName(p)));
 return { key: k, val: hit || v };
 }
@@ -841,7 +846,7 @@ let note = 'программа сверена по списку оф. сайта
 if (oursYes && !hp && hm) note = 'на оф. сайте это режим/опция: ' + hm.raw;
 if (!oursYes && !hp && hm) note = 'на оф. есть только как режим/опция (' + hm.raw + '), программы нет — считаем совпадением';
 const hit = hp || hm;
-rows.push({ id: 'prog:' + r.id, name: ourKey, ours: oursMap[ourKey], off: present && hit ? hit.raw : 'нет', offDisplay: present && hit ? hit.raw : 'нет в списке программ оф. сайта', notes: [note], status: oursYes === present ? 'ok' : 'diff' });
+rows.push({ id: 'prog:' + r.id, name: ourKey, ours: oursMap[ourKey], off: present && hit ? hit.raw : 'нет', offDisplay: present && hit ? (hit.key + ': ' + hit.raw) : 'нет в списке программ оф. сайта', notes: [note], status: oursYes === present ? 'ok' : 'diff' });
 });
 return rows;
 }
@@ -854,38 +859,68 @@ used.add(ourKey);
 const hit = findOfficialSnippet(offMap, r.need);
 const found = !!hit;
 const oursYes = isYesValue(oursMap[ourKey]);
-rows.push({
-id: 'x:' + r.id, name: ourKey, ours: oursMap[ourKey],
-off: hit ? hit.val : 'нет',
-offDisplay: hit ? (hit.key + ': ' + hit.val) : 'нет в списках оф. сайта',
-notes: [found ? 'найдено в списках оф. сайта' : 'не найдено в списках оф. сайта'],
-status: oursYes === found ? 'ok' : 'diff'
-});
+rows.push({ id: 'x:' + r.id, name: ourKey, ours: oursMap[ourKey], off: hit ? hit.val : 'нет', offDisplay: hit ? (hit.key + ': ' + hit.val) : 'нет в списках оф. сайта', notes: [found ? 'найдено в списках оф. сайта' : 'не найдено в списках оф. сайта'], status: oursYes === found ? 'ok' : 'diff' });
 });
 return rows;
 }
-/* схлопывание дублей: одно наше поле = одна строка, лучший статус побеждает */
+/* НОВОЕ: имя нашего поля = признак. Ищем его во ВСЕХ списках и полях оф. сайта (любая категория) */
+function buildOffPool(offMap) {
+const items = [], keys = [];
+Object.entries(offMap).forEach(([k, v]) => {
+const kn = normName(k), vs = String(v == null ? '' : v);
+keys.push({ key: k, val: vs, n: kn });
+const listKey = OFF_LIST_KEYS.some(x => kn.includes(x));
+const looksList = /\s\/\s|;\s|\n|,\s/.test(vs);
+if ((listKey || looksList) && !isYesValue(vs) && !isNoValue(vs) && vs.length > 3) {
+splitOfficialList(vs).forEach(t => items.push({ raw: t, n: normName(t), key: k }));
+}
+});
+return { items, keys };
+}
+function genericFeatureRows(oursMap, offMap, used) {
+const pool = buildOffPool(offMap);
+if (!pool.items.length && !pool.keys.length) return [];
+const rows = [];
+Object.keys(oursMap).forEach(k => {
+if (used.has(k)) return;
+const nk = normName(k);
+if (nk.length < 5 || SPEC_OUR_NAMES.has(nk)) return;
+if (/,\s*(см|мм|кг|л|квт|вт|гц|дб|шт|мес|бар)\b/.test(nk)) return;
+const val = String(oursMap[k] == null ? '' : oursMap[k]).trim();
+if (!val) return;
+let hit = pool.items.find(it => it.n === nk)
+|| pool.items.find(it => it.n.length >= 5 && (it.n.includes(nk) || nk.includes(it.n)))
+|| pool.items.find(it => itemSimilar(nk, it.n));
+let offText = null, offHas = false;
+if (hit) { offText = hit.key + ': ' + hit.raw; offHas = true; }
+else {
+const kh = pool.keys.find(x => x.n === nk) || pool.keys.find(x => x.n.length >= 5 && (x.n.includes(nk) || nk.includes(x.n)));
+if (kh) { offText = kh.key + ': ' + kh.val; offHas = kh.val !== '' && !isNoValue(kh.val); }
+}
+if (offText == null) return;
+used.add(k);
+const ourHas = !isNoValue(val);
+rows.push({ id: 'feat:' + nk, name: k, ours: val, off: offHas ? offText : 'нет', offDisplay: offText, notes: ['признак найден по названию нашего поля в списках/полях оф. сайта'], status: ourHas === offHas ? 'ok' : 'diff' });
+});
+return rows;
+}
 function dedupeRows(all) {
 const rank = { ok: 0, partial: 1, diff: 2, only_ours: 3, only_off: 3, only_one: 4 };
 const rv = s => (rank[s] === undefined ? 9 : rank[s]);
 const byName = new Map();
-all.forEach(r => {
-const k = normName(r.name);
-const prev = byName.get(k);
-if (!prev || rv(r.status) < rv(prev.status)) byName.set(k, r);
-});
+all.forEach(r => { const k = normName(r.name); const prev = byName.get(k); if (!prev || rv(r.status) < rv(prev.status)) byName.set(k, r); });
 return [...byName.values()];
 }
 function compareSpecs(oursMap, offMap) {
 const rows = [];
 const used = new Set();
 const offHas = re => Object.keys(offMap).some(k => re.test(normName(k)));
-const isDryer = offHas(/тип сушильной машины|типы сушки|программы сушки|сушка при пониженной температуре/) || (offHas(/размер барабана/) && !offHas(/отжим/));
 const presRows = extraPresenceRows(oursMap, offMap, used);
 const progRows = programRows(oursMap, offMap, used);
+const featRows = genericFeatureRows(oursMap, offMap, used);
 const usedNorm = new Set([...used].map(normName));
 SPEC_FIELDS.forEach(field => {
-if (field.id === 'oven_volume' && (isDryer || offHas(/размер барабана/))) return;
+if (field.id === 'oven_volume' && offHas(/размер барабана/)) return;
 if (field.id === 'oven_door' && offHas(/расположение дверных шарниров/)) return;
 const ourKey = getKeyName(oursMap, field.namesOurs);
 if (ourKey && usedNorm.has(normName(ourKey))) return;
@@ -907,7 +942,7 @@ return;
 rows.push({ id: field.id, name: rowName, ours: oursVal, off: null, offDisplay: '—', notes: ['на оф. сайте защита от протечек не найдена'], status: isNoValue(oursVal) ? 'ok' : 'only_ours', items: null });
 return;
 }
-if (field.id === 'dm_door' && oursVal != null) {
+if ((field.id === 'dm_door' || field.id === 'fridge_hinge' || field.id === 'oven_door') && oursVal != null && offHas(/расположение дверных шарниров|тип загрузки/)) {
 const load = getByNames(offMap, ['Тип загрузки']);
 const hinge = getByNames(offMap, ['Расположение дверных шарниров']);
 const parts = [load, hinge].filter(Boolean);
@@ -923,10 +958,7 @@ return;
 }
 if (LIST_SUBSET_IDS.has(field.id) && oursVal != null) {
 const offItems = grabItems(offMap, SUBSET_KEYS);
-if (!offItems.length) {
-rows.push({ id: field.id, name: rowName, ours: oursVal, off: null, offDisplay: '—', notes: ['на оф. сайте список настроек не найден'], status: 'only_ours', items: null });
-return;
-}
+if (!offItems.length) { rows.push({ id: field.id, name: rowName, ours: oursVal, off: null, offDisplay: '—', notes: ['на оф. сайте список настроек не найден'], status: 'only_ours', items: null }); return; }
 const ourItems = splitLongList(oursVal);
 const offMarks = offItems.map(o => ({ text: o.raw, ok: false }));
 const ourMarks = ourItems.map(t => {
@@ -938,7 +970,7 @@ return { text: t, ok: j >= 0 };
 const passed = ourMarks.filter(m => m.ok).length;
 const st = !ourMarks.length ? 'only_ours' : (passed === ourMarks.length ? 'ok' : (passed ? 'partial' : 'diff'));
 const offText = offItems.map(o => o.raw).join('; ');
-rows.push({ id: field.id, name: rowName, ours: oursVal, off: offText, offDisplay: offText, notes: ['сверено по списку «Настройки» оф. сайта'], status: st, items: { ours: ourMarks, off: offMarks } });
+rows.push({ id: field.id, name: rowName, ours: oursVal, off: offText, offDisplay: offText, notes: ['сверено по списку «Настройки / Дополнительные опции» оф. сайта'], status: st, items: { ours: ourMarks, off: offMarks } });
 return;
 }
 if (field && LONG_LIST_IDS.has(field.id) && oursVal != null && offVal != null) {
@@ -952,7 +984,7 @@ status = oursVal != null ? 'only_ours' : 'only_off';
 }
 rows.push({ id: field.id, name: rowName, ours: oursVal, off: offVal, offDisplay: fmt.display || offVal, notes: fmt.notes, status, items });
 });
-return dedupeRows(rows.concat(presRows, progRows));
+return dedupeRows(rows.concat(presRows, progRows, featRows));
 }
 function escapeHtml(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function copyText(s) { try { GM_setClipboard(s, 'text'); } catch (e) { navigator.clipboard && navigator.clipboard.writeText(s); } }
@@ -1004,7 +1036,7 @@ lastReport.items.forEach(it => { (it.rows || []).forEach(r => { entries.push({ u
 downloadCsvText(buildCsvRows(entries), 'asko-compare-' + new Date().toISOString().slice(0, 10) + '.csv');
 toast('CSV скачан');
 }
-/* ==================== ТЁМНЫЙ UI ==================== */
+/* ==================== ТЁМНЫЙ UI + ЧИТАЕМАЯ ПОДСВЕТКА НА СТРАНИЦЕ ==================== */
 GM_addStyle(`
 #ak-root{position:fixed;inset:0;z-index:2147483640;pointer-events:none;color:#dff4f6;font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:13px;line-height:1.45}
 :where(#ak-root *){box-sizing:border-box;margin:0;padding:0;font-family:inherit;line-height:inherit}
@@ -1012,7 +1044,7 @@ GM_addStyle(`
 #ak-toggle .led{width:9px;height:9px;border-radius:50%;background:#4d7482}
 #ak-toggle.ok .led{background:#3ddc84}#ak-toggle.diff .led{background:#ff5d5d}#ak-toggle.partial .led{background:#ffb020}#ak-toggle.wait .led{background:#ffb020;animation:akp 1s infinite}
 @keyframes akp{50%{opacity:.3}}
-#ak-panel{pointer-events:auto;position:fixed;right:16px;bottom:70px;width:min(680px,calc(100vw - 24px));max-height:min(86vh,840px);display:none;flex-direction:column;background:linear-gradient(180deg,#0a1e26,#06141a);border:1px solid #1b4152;border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+#ak-panel{pointer-events:auto;position:fixed;right:16px;bottom:70px;width:min(700px,calc(100vw - 24px));max-height:min(86vh,860px);display:none;flex-direction:column;background:linear-gradient(180deg,#0a1e26,#06141a);border:1px solid #1b4152;border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
 #ak-panel.open{display:flex}
 #ak-head{display:flex;align-items:center;gap:9px;padding:13px 15px;border-bottom:1px solid #1b4152;flex-wrap:wrap;background:linear-gradient(90deg,rgba(0,194,199,.14),transparent 70%)}
 #ak-head .logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#00c2c7,#007a8a);display:flex;align-items:center;justify-content:center;font-weight:900;color:#04222b;font-size:14px}
@@ -1041,7 +1073,7 @@ GM_addStyle(`
 .ak-table th{background:#0d2530;color:#7fa8b3;text-align:left;padding:9px 12px;font-size:10px;text-transform:uppercase}
 .ak-table td{padding:10px 12px;border-top:1px solid #11303c;vertical-align:top;word-break:break-word}
 .ak-table tr.diff td{background:rgba(255,93,93,.07)}.ak-table tr.partial td{background:rgba(255,176,32,.06)}
-.ak-table td.f{color:#fff;font-weight:600;width:30%}
+.ak-table td.f{color:#fff;font-weight:600;width:28%}
 .ak-show{background:#0d2530;border:1px solid #1b4152;border-radius:9px;padding:6px 10px;cursor:pointer;font-size:12px}
 .ak-show.diff{color:#ff5d5d;border-color:rgba(255,93,93,.5)}.ak-show.partial{color:#ffb020;border-color:rgba(255,176,32,.5)}.ak-show.ok{color:#3ddc84;border-color:rgba(61,220,132,.5)}
 .ak-empty{padding:20px 16px;text-align:center;color:#8ce8b4;font-size:12px}
@@ -1049,7 +1081,7 @@ GM_addStyle(`
 .ak-btn{display:inline-flex;gap:7px;background:linear-gradient(135deg,#00c2c7,#0090a0);color:#04222b;border:0;border-radius:10px;padding:10px 17px;font-size:12px;font-weight:800;cursor:pointer}
 .ak-btn.ghost{background:#0d2530;color:#dff4f6;border:1px solid #1b4152}
 .ak-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:10px}
-.ak-pop{position:absolute;z-index:2147483647;width:min(440px,calc(100vw - 24px));background:#0d2530;border:1px solid #1b4152;border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.55);padding:16px;font-size:12px;max-height:82vh;overflow-y:auto;color:#9fc3cd}
+.ak-pop{position:absolute;z-index:2147483647;width:min(460px,calc(100vw - 24px));background:#0d2530;border:1px solid #1b4152;border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.55);padding:16px;font-size:12px;max-height:82vh;overflow-y:auto;color:#9fc3cd}
 .ak-pop b{color:#dff4f6}
 .ak-pop .lbl{color:#7fa8b3;font-size:10px;text-transform:uppercase;margin-top:11px;font-weight:700}
 .ak-pop .val{margin-top:5px;padding:9px 11px;background:#06141a;border-radius:8px;border-left:3px solid #00c2c7;word-break:break-word;white-space:pre-line;color:#dff4f6}
@@ -1111,7 +1143,7 @@ p.innerHTML = '<b>' + escapeHtml(rec.name) + '</b>' +
 '<div class="act"><button class="cp">Копировать оф.</button><button class="sec cl">Закрыть</button></div>';
 document.body.appendChild(p);
 const r = anchor.getBoundingClientRect();
-p.style.left = Math.min(innerWidth - 450, Math.max(8, r.left + scrollX)) + 'px';
+p.style.left = Math.min(innerWidth - 470, Math.max(8, r.left + scrollX)) + 'px';
 p.style.top = Math.min(r.bottom + scrollY + 8, scrollY + innerHeight - 420) + 'px';
 p.querySelector('.cp').onclick = () => { copyText(rec.items ? rec.items.off.map(m => m.text).join('\n') : (rec.offDisplay || rec.off)); p.querySelector('.cp').textContent = 'Скопировано ✓'; };
 p.querySelector('.cl').onclick = closePop;
@@ -1178,7 +1210,7 @@ valEl.parentNode && valEl.parentNode.insertBefore(div, valEl.nextSibling);
 function highlightProductPage(rows) {
 document.querySelectorAll('.characteristics__row, .spec-row, .product-specs li').forEach(row => {
 row.classList.remove('ak-row-diff', 'ak-row-ok', 'ak-row-partial');
-row.querySelectorAll('.ak-inline,.ak-marks-page').forEach(n => n.remove());
+row.querySelectorAll('.ak-inline,.ak-marks-page,.ak-marks').forEach(n => n.remove());
 row.querySelectorAll('li').forEach(li => li.classList.remove('ak-page-li', 'ak-page-ok', 'ak-page-diff', 'ak-li', 'ak-li-ok', 'ak-li-diff'));
 });
 document.querySelectorAll('.characteristics__row, .spec-row, .product-specs li').forEach(row => {
@@ -1196,7 +1228,7 @@ document.querySelectorAll(CMP_ROW_SEL).forEach(row => {
 const name = textOf(row.querySelector(CMP_NAME_SEL));
 [...row.querySelectorAll(CMP_CELL_SEL)].forEach((cell, i) => {
 const pack = packs[i]; if (!pack) return;
-cell.querySelectorAll('.ak-inline,.ak-marks-page').forEach(n => n.remove());
+cell.querySelectorAll('.ak-inline,.ak-marks-page,.ak-marks').forEach(n => n.remove());
 cell.classList.remove('ak-cell-ok', 'ak-cell-diff', 'ak-cell-partial');
 cell.querySelectorAll('li').forEach(li => li.classList.remove('ak-page-li', 'ak-page-ok', 'ak-page-diff', 'ak-li', 'ak-li-ok', 'ak-li-diff'));
 if (pack.session && pack.session.found === false) return;
