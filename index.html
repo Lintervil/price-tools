@@ -318,6 +318,7 @@
       border-radius: 6px;
     }
 
+    .script-notice { padding: 10px 12px; margin: 0 0 14px; border-radius: 10px; border: 1px solid var(--border-warm); background: var(--accent-badge-bg); color: var(--accent-badge-text); font-size: 14px; line-height: 1.45; }
     .card-desc { font-size: 14px; color: var(--text-muted); margin-bottom: 20px; flex-grow: 1; }
 
     .card-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -886,7 +887,8 @@
         id: 'neff-spec', cat: 'spec',
         title: 'Neff: Сверка характеристик',
         domain: 'neff-centre.ru ↔ neff-home.com',
-        version: null, updated: '',
+        version: '1.1.1', updated: '',
+        notice: 'Если скрипт не нашёл товар на сайте NEFF, попробуйте включить VPN и повторить сверку.',
         url: './scripts/neff-spec-checker.user.js',
         desc: 'Сверка характеристик в карточках и на страницах сравнения Neff с официальным сайтом: подсветка расхождений, перевод единиц измерения и быстрое копирование значений.',
         keywords: 'neff neff-centre neff-home нефф сверка характеристик сравнение параметров спецификации official spec checker духовые шкафы варочные панели',
@@ -1080,6 +1082,10 @@
     /* =========================================================
        3. РЕНДЕР КАРТОЧЕК И ЧИПОВ
     ========================================================= */
+    function noticeHTML(s) {
+      return s.notice ? `<p class="script-notice" role="note">${s.notice}</p>` : '';
+    }
+
     function cardHTML(s) {
       return `
       <article class="script-card" data-id="${s.id}" data-cat="${s.cat}">
@@ -1093,6 +1099,7 @@
           <h2 class="card-title">${s.title}</h2>
         </div>
         <p class="card-desc">${s.desc}</p>
+        ${noticeHTML(s)}
         <div class="card-buttons">
           <a class="btn-install" href="${s.url}" target="_blank" rel="noopener">${ICONS.download}<span>Установить / Обновить</span></a>
           <button type="button" class="btn-guide" data-guide-id="${s.id}" aria-haspopup="dialog">${ICONS.book}<span class="btn-label">Инструкция</span></button>
@@ -1219,6 +1226,7 @@
         </li>`).join('');
 
       modalContent.innerHTML = `
+        ${noticeHTML(s)}
         <div>
           <div class="guide-section-title">${ICONS.info} Для чего этот скрипт</div>
           <p class="guide-desc">${g.purpose}</p>

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         NEFF: сверка характеристик (neff-centre ↔ neff-home)
 // @namespace    neff.centre.spec-checker
-// @version      1.0.1
-// @description  Сверка neff-centre.ru с neff-home.com: все локали (где найдено / где нет), переключение источника, перевод оф. значений, вердикт «почему», подсветка каждой ячейки карточки и страницы сравнения, CSV. Обход 403 через прокси-релей.
+// @version      1.1.1
+// @description  Сверка neff-centre.ru с neff-home.com: все локали (где найдено / где нет), переключение источника, перевод оф. значений, вердикт «почему», подсветка каждой ячейки карточки и страницы сравнения, CSV. Прямой поиск NEFF, резервные адреса категорий.
 // @author       internal
 // @match        https://neff-centre.ru/*
 // @match        https://www.neff-centre.ru/*
@@ -20,7 +20,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const VER = '1.0.1';
+const VER = '1.1.1';
 const OFF = 'https://www.neff-home.com';
 const FETCH_MS = 25000, OVERALL_MS = 240000, CACHE_TTL = 24 * 3600 * 1000, BATCH = 4;
 const PROXIES = [
@@ -44,7 +44,7 @@ const LOCALES = [
 ];
 const LANG_HUE = { de:'#00c2c7', en:'#3ddc84', fr:'#5b8cff', it:'#7bd389', nl:'#ff9f43', es:'#ffb347', sv:'#ffe066', da:'#ff8fab', no:'#8ecae6', fi:'#b5e48c', et:'#a0e7e5', lv:'#ffaaa5', lt:'#dcedc1', hu:'#f38181', bg:'#fcbad3', ro:'#aa96da', el:'#6ec6ff', hr:'#a8d8ea', sl:'#ffd3b6', pt:'#f6c85f' };
 let probeAll = GM_getValue('nc_probeall', false);
-let useProxy = GM_getValue('nc_proxy', true);
+let useProxy = GM_getValue('nc_proxy', false);
 let showTr = GM_getValue('nc_showtr', true);
 let maxSrc = GM_getValue('nc_maxsrc', 4);
 
@@ -528,7 +528,7 @@ function parseOfficial(html, url, locale, lang) {
         for (const it of (Array.isArray(d) ? d : [d])) { const r = walk(it); if (r) { prod = r; break; } }
     });
     let title = '', mpn = '';
-    if (prod) { (prod.additionalProperty || []).forEach(p => add(p.name, p.value, 'JSON-LD')); title = clean(prod.name); mpn = clean(prod.mpn); }
+    if (prod) { [].concat(prod.additionalProperty || []).forEach(p => { if (p) add(p.name, p.value, 'JSON-LD'); }); title = clean(prod.name); mpn = clean(prod.mpn); }
     if (!title) title = textOf(doc.querySelector('h1')) || clean(doc.title);
     doc.querySelectorAll('.bsh-feature-tile').forEach(b => { const a = clean(b.getAttribute('aria-label')); if (a && !hl.includes(a)) hl.push(a); });
     Object.keys(specs).forEach(k => { if (String(specs[k]).length > 160) { hl.push(k + ' ' + specs[k]); } });
@@ -564,68 +564,88 @@ function gmFetch(url, ms) {
 }
 const cGet = k => { try { const o = JSON.parse(GM_getValue('ncc_' + k, 'null')); if (!o) return null; if (Date.now() - o.t > CACHE_TTL) return null; return o.d; } catch (e) { return null; } };
 const cSet = (k, d) => { try { GM_setValue('ncc_' + k, JSON.stringify({ t: Date.now(), d })); } catch (e) {} };
-async function fetchOffPage(url) {
-    const hit = cGet('raw:' + url); if (hit) return hit;
-    if (!useProxy) {
-        const r = await gmFetch(url, 15000);
-        if (r.status === 200 && r.text.length > 500) { const v = { html: r.text, finalUrl: r.finalUrl }; cSet('raw:' + url, v); return v; }
-        if (r.status === 404) { cSet('raw:' + url, { nf: 1 }); return { nf: 1 }; }
-    }
-    for (const P of PROXIES) {
-        const r = await gmFetch(P(url), 30000);
-        if (r.status === 200 && r.text.length > 500) {
-            if (/feature-list-headline|technical-overview-item|"@type"\s*:\s*"Product"/.test(r.text)) { const v = { html: r.text, finalUrl: url }; cSet('raw:' + url, v); return v; }
-            if (/could not be found|page not found|404/i.test(r.text.slice(0, 6000))) { cSet('raw:' + url, { nf: 1 }); return { nf: 1 }; }
+function officialUrls(locale, model) {
+    const root = OFF + '/' + locale + '/';
+    const paths = [];
+    if (locale === 'de/de' && /^[VT]\d/.test(model)) {
+        paths.push('mkt-product/kochfelder/induktions-kochfelder/');
+        if (model.startsWith('V')) {
+            paths.push('mkt-product/dunstabzugshauben/kochfeldabzuege/extractorhoodsworktopinstallationintegratedhobextractor/');
         }
-        if (r.status === 404) { cSet('raw:' + url, { nf: 1 }); return { nf: 1 }; }
     }
-    return { err: 1 };
+    paths.push('mkt-product/', 'product/');
+    return paths.map(p => root + p + model);
 }
-const countryStat = {};
 function localeOrder() { return LOCALES; }
 async function probeLocale(L, lang, model) {
     const locale = L.c + '/' + lang;
-    for (const p of ['mkt-product', 'product']) {
-        const url = OFF + '/' + locale + '/' + p + '/' + model;
-        const r = await fetchOffPage(url);
-        if (r.nf) continue;
-        if (r.err) return { locale, tag: L.tag, ok: false, why: 'сеть/прокси' };
-        if (r.finalUrl && /\/support\//.test(r.finalUrl)) continue;
-        const data = parseOfficial(r.html, url, locale, lang);
-        if (data) { data.model = model; return { locale, tag: L.tag, lang, url, data, ok: true }; }
+    const key = 'specs-v110:' + locale + ':' + model;
+    const cached = cGet(key);
+    if (cached) return cached;
+    let why = '404';
+    const urls = officialUrls(locale, model);
+    const failed = [];
+    async function read(url, proxy) {
+        const r = await gmFetch(proxy ? proxy(url) : url, 9000);
+        if (r.status === 404) return null;
+        if (r.status !== 200) {
+            why = r.status > 0 ? 'HTTP ' + r.status : r.status < 0 ? 'тайм-аут' : 'ошибка сети';
+            if (!proxy && (r.status <= 0 || r.status >= 500)) failed.push(url);
+            return null;
+        }
+        try {
+            const final = new URL(proxy ? url : r.finalUrl || url);
+            if (final.origin !== OFF || !/\/(?:mkt-product|product)\//.test(final.pathname)) {
+                why = 'перенаправление вне карточки';
+                return null;
+            }
+            const data = parseOfficial(r.text, final.href, locale, lang);
+            if (!data) { why = 'нет доступных характеристик'; return null; }
+            const title = (r.text.match(/<title\b[^>]*>([^<]*)/i) || [])[1] || '';
+            const id = modelsFromTitle(title)[0] || modelsFromTitle(data.mpn)[0] || modelsFromTitle(data.title)[0];
+            const pathId = final.pathname.split('/').filter(Boolean).pop().toUpperCase();
+            if ((id && id !== model) || (validModel(pathId) && pathId !== model) || (!id && pathId !== model)) {
+                why = 'другая модель';
+                return null;
+            }
+            data.model = model;
+            const result = { locale, tag: L.tag, lang, url: final.href, data, ok: true };
+            cSet(key, result);
+            return result;
+        } catch (e) { why = 'ошибка чтения характеристик'; return null; }
     }
-    return { locale, tag: L.tag, ok: false, why: '404' };
+    for (const url of urls) {
+        const result = await read(url);
+        if (result) return result;
+        if (why === 'HTTP 403' || why === 'HTTP 429' || why === 'тайм-аут') break;
+    }
+    if (useProxy && failed.length && !/^HTTP (403|429)$/.test(why)) {
+        for (const proxy of PROXIES) {
+            const result = await read(failed[0], proxy);
+            if (result) return result;
+        }
+    }
+    return { locale, tag: L.tag, ok: false, why };
 }
 function applyActive(src) { const v = src.variants[src.activeIndex]; src.found = !!v; src.data = v ? v.data : null; src.url = v ? v.url : ''; src.locale = v ? v.locale : ''; }
 async function loadOfficial(model, onStep) {
     const order = localeOrder(), tasks = [];
     order.forEach(L => L.langs.forEach(lang => tasks.push([L, lang])));
     const variants = [], missing = [];
-    if (probeAll) {
-        let done = 0;
-        for (let i = 0; i < tasks.length; i += BATCH) {
-            const chunk = tasks.slice(i, i + BATCH);
-            const res = await Promise.all(chunk.map(([L, lang]) => probeLocale(L, lang, model)));
-            res.forEach(r => { if (r.ok) variants.push(r); else missing.push(r); });
-            done += chunk.length;
-            if (onStep) onStep(model + ' · локали ' + done + '/' + tasks.length + ' (найдено ' + variants.length + ')');
-            await sleep(60);
-        }
-        variants.sort((a, b) => tasks.findIndex(t => t[0].c + '/' + t[1] === a.locale) - tasks.findIndex(t => t[0].c + '/' + t[1] === b.locale));
-    } else {
-        for (const [L, lang] of tasks) {
-            if (variants.length >= maxSrc) break;
-            const st = countryStat[L.c] || (countryStat[L.c] = { tries: 0, hits: 0, pruned: false });
-            if (st.pruned) { missing.push({ locale: L.c + '/' + lang, tag: L.tag, ok: false, why: 'пропущено' }); continue; }
-            if (onStep) onStep(model + ' → ' + L.c + '/' + lang);
-            st.tries++;
-            const r = await probeLocale(L, lang, model);
-            if (r.ok) { variants.push(r); st.hits++; continue; }
-            missing.push(r);
-            if (!st.pruned && st.tries >= 6 && st.hits === 0) st.pruned = true;
-        }
+    const start = Date.now();
+    let done = 0;
+    while (done < tasks.length) {
+        const width = probeAll ? BATCH : Math.min(BATCH, maxSrc - variants.length);
+        if (width <= 0 || (!probeAll && done && Date.now() - start >= (variants.length ? 12000 : 45000))) break;
+        const chunk = tasks.slice(done, done + width);
+        if (onStep) onStep(model + ' → ' + chunk.map(([L, lang]) => L.c + '/' + lang).join(', '));
+        const res = await Promise.all(chunk.map(([L, lang]) => probeLocale(L, lang, model)));
+        res.forEach(r => (r.ok ? variants : missing).push(r));
+        done += chunk.length;
+        if (onStep) onStep(model + ' · локали ' + done + '/' + tasks.length + ' (найдено ' + variants.length + ')');
+        await sleep(60);
     }
-    const src = { model, variants, missing, activeIndex: 0, checked: tasks.length };
+    const src = { model, variants, missing, activeIndex: 0, checked: done };
     applyActive(src);
     return src;
 }
@@ -665,7 +685,7 @@ function compareOne(f, oursVal, off, ctx) {
     const na = normName(oursVal), k = f.kind;
     const only = () => mkRec(f, oursVal, offVal || '', offVal || '—', 'only_ours', [], 'на оф. сайте поле не публикуется');
     if (k === 'onlyOurs') return only();
-    if (!off) return mkRec(f, oursVal, '', '—', 'only_ours', [], 'модель не найдена на оф. сайтах');
+    if (!off) return mkRec(f, oursVal, '', '—', 'only_ours', [], 'нет данных для сверки с NEFF');
     if (k === 'dimH' || k === 'dimW' || k === 'dimD') {
         if (off.dims && off.dims.length >= 3) {
             const i = k === 'dimH' ? 0 : k === 'dimW' ? 1 : 2;
@@ -1114,6 +1134,7 @@ GM_addStyle(`
 .nc-hbtn.on{color:#04222b;background:#00c2c7;border-color:#00c2c7}
 #nc-close{background:#0d2530;border:1px solid #1b4152;color:#7fa8b3;width:32px;height:32px;border-radius:9px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:8px}
 #nc-close svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+#nc-vpn-note{flex:none;padding:9px 15px;background:#302716;color:#ffdb99;border-bottom:1px solid #725625;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
 #nc-body{overflow-y:auto;padding:16px;flex:1}
 #nc-body::-webkit-scrollbar,.nc-scroll::-webkit-scrollbar{width:10px}
 #nc-body::-webkit-scrollbar-thumb,.nc-scroll::-webkit-scrollbar-thumb{background:linear-gradient(#00c2c7,#007a8a);border-radius:99px;border:2px solid #06141a}
@@ -1188,9 +1209,9 @@ root.id = 'nc-root';
 root.innerHTML = '<button id="nc-toggle"><span class="led"></span><span id="nc-ttxt">Сверка NEFF v' + VER + '</span></button>' +
  '<div id="nc-panel"><div id="nc-head"><div class="logo">N</div><b>Neff&nbsp;Сверка</b><span class="ver">v' + VER + '</span>' +
  '<button id="nc-all" class="nc-hbtn" title="Проверять все локали">' + SVG.globe + 'Все локали</button>' +
- '<button id="nc-proxy" class="nc-hbtn" title="Обход 403 через прокси-релей">Прокси</button>' +
+ '<button id="nc-proxy" class="nc-hbtn" title="Резервный прокси при сетевой ошибке">Прокси</button>' +
  '<button id="nc-tr" class="nc-hbtn on">Перевод</button>' +
- '<span class="st" id="nc-st">idle</span><button id="nc-close">' + SVG.close + '</button></div><div id="nc-body"></div></div>' +
+ '<span class="st" id="nc-st">idle</span><button id="nc-close">' + SVG.close + '</button></div><div id="nc-vpn-note" role="note">Если скрипт не нашёл товар на сайте NEFF, попробуйте включить VPN и повторить сверку.</div><div id="nc-body"></div></div>' +
  '<div id="nc-toast"></div>';
 document.body.appendChild(root);
 const $ = id => document.getElementById(id);
@@ -1199,7 +1220,7 @@ let lastReport = null, panelPops = [], SRC_MAP = {}, srcSeq = 0, toastT = null;
 $('nc-tr').classList.toggle('on', showTr); $('nc-all').classList.toggle('on', probeAll); $('nc-proxy').classList.toggle('on', useProxy);
 $('nc-tr').onclick = () => { showTr = !showTr; GM_setValue('nc_showtr', showTr); $('nc-tr').classList.toggle('on', showTr); if (lastReport) renderReport(); };
 $('nc-all').onclick = () => { probeAll = !probeAll; GM_setValue('nc_probeall', probeAll); $('nc-all').classList.toggle('on', probeAll); toast(probeAll ? 'Все локали: следующий запуск проверит все страны' : 'Быстрый режим: до ' + maxSrc + ' источников'); };
-$('nc-proxy').onclick = () => { useProxy = !useProxy; GM_setValue('nc_proxy', useProxy); $('nc-proxy').classList.toggle('on', useProxy); toast(useProxy ? 'Оф. запросы через прокси-релей' : 'Оф. запросы напрямую (возможен 403)'); };
+$('nc-proxy').onclick = () => { useProxy = !useProxy; GM_setValue('nc_proxy', useProxy); $('nc-proxy').classList.toggle('on', useProxy); toast(useProxy ? 'Резервный прокси включён' : 'Только прямые запросы'); };
 $('nc-toggle').onclick = () => { const p = $('nc-panel'); if (!p.classList.contains('open')) { p.classList.add('open'); if (!lastReport) runNow(); } else p.classList.remove('open'); };
 $('nc-close').onclick = () => $('nc-panel').classList.remove('open');
 function toast(m) { const t = $('nc-toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2800); }
@@ -1248,7 +1269,7 @@ function renderSource(label, src, rows, sid) {
     let head = '<div class="nc-src-head"><span>' + esc(label) + (src && src.found ? ' · ' + esc(src.locale) : '') + '</span>';
     if (src && src.found) head += '<a href="' + esc(src.url) + '" target="_blank">открыть оф. ' + SVG.ext + '</a>';
     head += '</div>';
-    if (!src || !src.found) return '<div class="nc-src">' + head + (src ? geoBlock(src, sid) : '') + '<div class="nc-stats"><div class="nc-warn">Модель «' + esc(src ? src.model : '') + '» не найдена ни в одной из ' + (src ? src.checked : 0) + ' локалей (снята с производства либо regionales ограничения).</div></div></div>';
+    if (!src || !src.found) return '<div class="nc-src">' + head + (src ? geoBlock(src, sid) : '') + '<div class="nc-stats"><div class="nc-warn">Не удалось получить характеристики «' + esc(src ? src.model : '') + '». Проверено локалей: ' + (src ? src.checked : 0) + '. ' + esc(src && src.missing.length ? [...new Set(src.missing.map(v => v.why))].join(', ') : 'Проверка прервана') + '.</div></div></div>';
     const probs = diffs.concat(part);
     const trs = probs.map(r => { const i = panelPops.length; panelPops.push(r); return '<tr class="' + r.status + '"><td class="f">' + esc(r.name) + '</td><td class="o">' + esc(r.ours) + '</td><td class="v">' + offCellHtml(r) + '</td><td class="a"><button class="nc-show ' + r.status + '" data-pop="' + i + '">' + (SVG[r.status] || SVG.info) + '</button></td></tr>'; }).join('');
     return '<div class="nc-src">' + head + geoBlock(src, sid) + '<div class="nc-stats"><div class="nc-chips">' +
