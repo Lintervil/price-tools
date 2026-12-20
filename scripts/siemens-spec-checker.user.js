@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Siemens: сверка характеристик (siemens-centre ↔ BSH)
 // @namespace    siemens.centre.spec-checker
-// @version      1.2.0
+// @version      1.3.1
 // @description  Сверка siemens-centre.ru с siemens-home.bsh-group.com: все локали (где найдено / где нет), переключение источника, перевод оф. значений, вердикт «почему», подсветка каждой ячейки, CSV.
 // @author       internal
 // @match        https://siemens-centre.ru/*
@@ -19,7 +19,7 @@
 (function () {
 'use strict';
 
-const VER = '1.2.0';
+const VER = '1.3.1';
 const OFF = 'https://www.siemens-home.bsh-group.com';
 const FETCH_MS = 22000, OVERALL_MS = 180000, CACHE_TTL = 24 * 3600 * 1000, BATCH = 4;
 
@@ -40,7 +40,6 @@ const LOCALES = [
   { c: 'be', langs: ['nl', 'fr'], tag: 'BE' }, { c: 'lu', langs: ['fr', 'de'], tag: 'LU' },
   { c: 'tr', langs: ['tr'], tag: 'TR' }, { c: 'ua', langs: ['uk', 'ru'], tag: 'UA' }
 ];
-const countryStat = {};
 let probeAll = GM_getValue('sc_probeall', true);
 
 /* ============================ ПЕРЕВОД ============================ */
@@ -605,23 +604,42 @@ function parseOurCard(doc) {
   wrap.querySelectorAll('.characteristics__row').forEach(r => { const n = r.querySelector('.characteristics__name'); if (n) add(n.textContent, rowVal(r)); });
   return { title, article: art ? art[1] : '', specs, grouped };
 }
-function parseOfficial(html, url, locale, lang) {
+function parseOfficial(html, url, locale, lang, model) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  const pageModel = modelsFromTitle(doc.title)[0];
+  if (pageModel && pageModel !== model) return null;
+  const isProduct = p => p && [].concat(p['@type']).includes('Product') &&
+    [p.mpn, p.sku, p.name].every(v => {
+      const ids = modelsFromTitle(v);
+      return !ids.length || ids.includes(model);
+    });
   let prod = null;
   doc.querySelectorAll('script[type="application/ld+json"]').forEach(sc => {
     if (prod) return;
     let d; try { d = JSON.parse(sc.textContent); } catch (e) { return; }
     const items = Array.isArray(d) ? d : [d];
     for (const it of items) {
-      if (it && it['@type'] === 'Product') { prod = it; break; }
-      if (it && Array.isArray(it['@graph'])) for (const g of it['@graph']) if (g && g['@type'] === 'Product') { prod = g; break; }
+      if (isProduct(it)) { prod = it; break; }
+      if (it && Array.isArray(it['@graph'])) for (const g of it['@graph']) if (isProduct(g)) { prod = g; break; }
       if (prod) break;
     }
   });
-  if (!prod) return null;
+  if (!prod && pageModel !== model && !modelsFromTitle(textOf(doc.querySelector('h1'))).includes(model)) return null;
+  prod = prod || {};
   const specs = {};
-  (prod.additionalProperty || []).forEach(p => { const n = clean(p.name), v = clean(p.value); if (n && v && !(n in specs)) specs[n] = v; });
-  const title = clean(prod.name);
+  const add = (name, value) => {
+    const n = clean(name).replace(/:$/, ''), v = clean(value);
+    if (n && v && !(n in specs)) specs[n] = v;
+  };
+  [].concat(prod.additionalProperty || []).forEach(p => { if (p) add(p.name, p.value); });
+  doc.querySelectorAll('[data-testid="feature-list-headline"]').forEach(h => {
+    const row = h.closest('div[data-testid^="item-"]') || h.parentElement;
+    if (row) add(textOf(h), textOf(row.querySelector('[data-testid="feature-list-content"]')));
+  });
+  doc.querySelectorAll('[data-testid="technical-overview-item"]').forEach(it =>
+    add(textOf(it.querySelector(':scope > span')), textOf(it.querySelector(':scope > div'))));
+  if (!Object.keys(specs).length) return null;
+  const title = clean(prod.name) || textOf(doc.querySelector('h1')) || clean(doc.title);
   const series = (title.match(/iQ\d+/) || [])[0] || '';
   const dimsRaw = getBy(specs, DIMS_OFF);
   const dims = dimsRaw ? nums(dimsRaw) : null;
@@ -637,16 +655,16 @@ function parseOfficial(html, url, locale, lang) {
 }
 
 /* ============================ HTTP / ЛОКАЛИ ============================ */
-function gmFetch(url) {
+function gmFetch(url, timeout = FETCH_MS) {
   return new Promise(res => {
     let done = false;
     const fin = v => { if (!done) { done = true; res(v); } };
     try {
-      GM_xmlhttpRequest({ method: 'GET', url, timeout: FETCH_MS, headers: { Accept: 'text/html,*/*;q=0.8' },
-        onload: r => fin({ status: r.status, text: r.responseText || '' }),
+      GM_xmlhttpRequest({ method: 'GET', url, timeout, headers: { Accept: 'text/html,*/*;q=0.8' },
+        onload: r => fin({ status: r.status, finalUrl: r.finalUrl || url, text: r.responseText || '' }),
         onerror: () => fin({ status: 0, text: '' }), ontimeout: () => fin({ status: -1, text: '' }) });
     } catch (e) { fin({ status: 0, text: '' }); }
-    setTimeout(() => fin({ status: -1, text: '' }), FETCH_MS + 1500);
+    setTimeout(() => fin({ status: -1, text: '' }), timeout + 1500);
   });
 }
 const cGet = k => { try { const o = JSON.parse(GM_getValue('sc_' + k, 'null')); if (!o) return null; if (Date.now() - o.t > CACHE_TTL) return null; return o.d; } catch (e) { return null; } };
@@ -659,20 +677,45 @@ function localeOrder(model) {
   const head = LOCALES.filter(l => hints.includes(l.c));
   return head.concat(LOCALES.filter(l => !hints.includes(l.c)));
 }
-async function probeLocale(L, lang, model) {
-  const locale = L.c + '/' + lang;
-  const url = OFF + '/' + locale + '/product/' + model;
-  let data = cGet(url);
-  if (!data) {
-    const r = await gmFetch(url);
-    if (r.status === 404) { cSet(url, { nf: 1 }); return { locale, tag: L.tag, ok: false, why: '404' }; }
-    if (r.status !== 200 || r.text.length < 500) return { locale, tag: L.tag, ok: false, why: 'http ' + r.status };
-    data = parseOfficial(r.text, url, locale, lang);
-    if (!data) return { locale, tag: L.tag, ok: false, why: 'нет данных' };
-    cSet(url, data);
+function productUrls(locale, model) {
+  const root = OFF + '/' + locale + '/product/';
+  const urls = [root + model];
+  if (locale === 'de/de' && /^(EX|EH)\d/.test(model)) {
+    urls.unshift(root + 'kochen-backen/kochfelder-kochstellen/induktionskochfelder/' + model);
   }
-  if (data.nf) return { locale, tag: L.tag, ok: false, why: '404' };
-  return { locale, tag: L.tag, lang, url, data, ok: true };
+  return urls;
+}
+async function probeLocale(L, lang, model, deadline) {
+  const locale = L.c + '/' + lang;
+  const key = 'specs-v130:' + locale + ':' + model;
+  const cached = cGet(key);
+  if (cached) return cached;
+  let why = '404';
+  for (const url of productUrls(locale, model)) {
+    const left = deadline - Date.now();
+    if (left <= 0) { why = 'тайм-аут'; break; }
+    const r = await gmFetch(url, Math.min(FETCH_MS, left));
+    if (r.status === 404) continue;
+    if (r.status !== 200) {
+      why = r.status > 0 ? 'HTTP ' + r.status : r.status < 0 ? 'тайм-аут' : 'ошибка сети';
+      if (r.status === 403 || r.status === 429) break;
+      continue;
+    }
+    try {
+      const final = new URL(r.finalUrl);
+      if (final.origin !== OFF || !/\/product\//.test(final.pathname) ||
+          final.pathname.split('/').filter(Boolean).pop().toUpperCase() !== model) {
+        why = 'перенаправление на другую страницу';
+        continue;
+      }
+      const data = parseOfficial(r.text, final.href, locale, lang, model);
+      if (!data) { why = 'нет характеристик нужной модели'; continue; }
+      const result = { locale, tag: L.tag, lang, url: final.href, data, ok: true };
+      cSet(key, result);
+      return result;
+    } catch (e) { why = 'ошибка чтения карточки'; }
+  }
+  return { locale, tag: L.tag, ok: false, why };
 }
 function applyActive(src) {
   const v = src.variants[src.activeIndex];
@@ -686,30 +729,21 @@ async function loadOfficial(model, onStep) {
   const tasks = [];
   order.forEach(L => L.langs.forEach(lang => tasks.push([L, lang])));
   const variants = [], missing = [];
-  if (probeAll) {
-    let done = 0;
-    for (let i = 0; i < tasks.length; i += BATCH) {
-      const chunk = tasks.slice(i, i + BATCH);
-      const res = await Promise.all(chunk.map(([L, lang]) => probeLocale(L, lang, model)));
-      res.forEach(r => { if (r.ok) variants.push(r); else missing.push(r); });
-      done += chunk.length;
-      if (onStep) onStep(model + ' · локали ' + done + '/' + tasks.length + ' (найдено ' + variants.length + ')');
-      await sleep(40);
-    }
-    variants.sort((a, b) => tasks.findIndex(t => t[0].c + '/' + t[1] === a.locale) - tasks.findIndex(t => t[0].c + '/' + t[1] === b.locale));
-  } else {
-    for (const [L, lang] of tasks) {
-      const st = countryStat[L.c] || (countryStat[L.c] = { tries: 0, hits: 0, pruned: false });
-      if (st.pruned) { missing.push({ locale: L.c + '/' + lang, tag: L.tag, ok: false, why: 'пропущено' }); continue; }
-      if (onStep) onStep(model + ' → ' + L.c + '/' + lang);
-      st.tries++;
-      const r = await probeLocale(L, lang, model);
-      if (r.ok) { variants.push(r); st.hits++; break; }
-      missing.push(r);
-      if (!st.pruned && st.tries >= 6 && st.hits === 0) st.pruned = true;
-    }
+  // Ограничиваем время запросов, сохраняя уже найденные источники.
+  const deadline = Date.now() + OVERALL_MS;
+  const width = probeAll ? BATCH : 1;
+  let done = 0;
+  while (done < tasks.length && Date.now() < deadline) {
+    const chunk = tasks.slice(done, done + width);
+    if (onStep) onStep(model + ' → ' + chunk.map(([L, lang]) => L.c + '/' + lang).join(', '));
+    const results = await Promise.all(chunk.map(([L, lang]) => probeLocale(L, lang, model, deadline)));
+    results.forEach(r => (r.ok ? variants : missing).push(r));
+    done += chunk.length;
+    if (onStep) onStep(model + ' · локали ' + done + '/' + tasks.length + ' (найдено ' + variants.length + ')');
+    if (width === 1 && variants.length) break;
+    await sleep(40);
   }
-  const src = { model, variants, missing, activeIndex: 0, checked: tasks.length };
+  const src = { model, variants, missing, activeIndex: 0, checked: done };
   applyActive(src);
   return src;
 }
@@ -1146,6 +1180,7 @@ GM_addStyle(`
   display:inline-flex;align-items:center;justify-content:center;padding:8px;transition:.15s;flex-shrink:0}
 #sc-close:hover{color:#ff5d5d;border-color:#ff5d5d}
 #sc-close svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+#sc-vpn-note{flex:none;padding:9px 15px;background:#302716;color:#ffdb99;border-bottom:1px solid #725625;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
 #sc-body{overflow-y:auto;padding:16px;flex:1}
 #sc-body::-webkit-scrollbar,.sc-scroll::-webkit-scrollbar{width:10px;height:10px}
 #sc-body::-webkit-scrollbar-track,.sc-scroll::-webkit-scrollbar-track{background:#06141a}
@@ -1260,7 +1295,7 @@ root.innerHTML = '<button id="sc-toggle"><span class="led"></span><span id="sc-t
   '<div id="sc-panel"><div id="sc-head"><div class="logo">S</div><b>Siemens&nbsp;Сверка</b><span class="ver">v' + VER + '</span>' +
   '<button id="sc-all" class="sc-hbtn" title="Проверять все локали и показывать, где найдено / где нет">' + SVG.globe + 'Все локали</button>' +
   '<button id="sc-tr" class="sc-hbtn on" title="Показывать перевод оф. значений">Перевод</button>' +
-  '<span class="st" id="sc-st">idle</span><button id="sc-close" title="Закрыть">' + SVG.close + '</button></div><div id="sc-body"></div></div>' +
+  '<span class="st" id="sc-st">idle</span><button id="sc-close" title="Закрыть">' + SVG.close + '</button></div><div id="sc-vpn-note" role="note">Если скрипт не нашёл товар на сайте Siemens, попробуйте включить VPN и повторить сверку.</div><div id="sc-body"></div></div>' +
   '<div id="sc-toast"></div>';
 document.body.appendChild(root);
 const $ = id => document.getElementById(id);
@@ -1346,8 +1381,8 @@ function renderSource(label, src, rows, sid) {
   head += '</div>';
   const geo = src ? geoBlock(src, sid) : '';
   if (!src || !src.found) {
-    return '<div class="sc-src">' + head + geo + '<div class="sc-stats"><div class="sc-warn">Модель «' + esc(src ? src.model : '') + '» не найдена ни на одном из ' + (src ? src.checked : 0) + ' оф. сайтов.</div>' +
-      '<div class="sc-actions"><a class="sc-btn ghost" target="_blank" href="' + OFF + '/de/de/product/' + esc(src ? src.model : '') + '">DE</a><a class="sc-btn ghost" target="_blank" href="' + OFF + '/pl/pl/product/' + esc(src ? src.model : '') + '">PL</a><a class="sc-btn ghost" target="_blank" href="' + OFF + '/uk/en/product/' + esc(src ? src.model : '') + '">UK</a></div></div></div>';
+    return '<div class="sc-src">' + head + geo + '<div class="sc-stats"><div class="sc-warn">Не удалось получить характеристики «' + esc(src ? src.model : '') + '». Проверено локалей: ' + (src ? src.checked : 0) + '. ' + esc(src && src.missing.length ? [...new Set(src.missing.map(v => v.why))].join(', ') : 'Проверка прервана') + '.</div>' +
+      '<div class="sc-actions"><a class="sc-btn ghost" target="_blank" href="' + esc(productUrls('de/de', src ? src.model : '')[0]) + '">DE</a><a class="sc-btn ghost" target="_blank" href="' + OFF + '/pl/pl/product/' + esc(src ? src.model : '') + '">PL</a><a class="sc-btn ghost" target="_blank" href="' + OFF + '/uk/en/product/' + esc(src ? src.model : '') + '">UK</a></div></div></div>';
   }
   const probs = diffs.concat(part);
   const trs = probs.map(r => {
@@ -1518,7 +1553,7 @@ async function runProduct() {
   const sources = [];
   for (const m of models) {
     let r;
-    try { r = await Promise.race([loadOfficial(m, step), new Promise(res => setTimeout(() => res({ model: m, variants: [], missing: [], activeIndex: 0, checked: 0, found: false }), OVERALL_MS))]); }
+    try { r = await loadOfficial(m, step); }
     catch (e) { r = { model: m, variants: [], missing: [], activeIndex: 0, checked: 0, found: false }; }
     sources.push(r);
   }
