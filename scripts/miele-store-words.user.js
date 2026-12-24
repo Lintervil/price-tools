@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Miele-store: проверка английских слов
 // @namespace    miele-store-content-check
-// @version      0.21
-// @description  Поиск английских слов: текущая страница, массовая проверка каталога с HTML-подсветкой и CSV (1 строка на товар)
+// @version      1.0.1
+// @description  Проверка латиницы на странице, в карточках и названиях тегов. Подборки по категориям, словарь и отчёты.
 // @match        *://miele-store.ru/*
 // @match        *://www.miele-store.ru/*
 // @grant        GM_getValue
@@ -71,7 +71,7 @@
       { name: 'Отдельностоящая техника', section: true, id: 'standalone' },
       { name: 'Кофемашины', url: '/market/kofemashiny/' },
       { name: 'Холодильники', url: '/market/holodilniki/' },
-      { name: 'Винные шкафы', url: '/market/vinnye-shkafy/' },
+      { name: 'Винные шкафы', url: '/market/holodilniki/vinnye/' },
       { name: 'Пылесосы', url: '/market/pylesosy/', hasSub: true, subId: 'pylesosy' },
       { name: '└ Без мешка (Blizzard)', url: '/market/pylesosy/bezmeshkovye-pylesosy/', sub: true, parent: 'pylesosy' },
       { name: '└ Серия Classic C1', url: '/market/pylesosy/seriya-classic-c/', sub: true, parent: 'pylesosy' },
@@ -93,6 +93,9 @@
     ],
 
     catalogs: [
+      { name: 'Вакууматоры',url:'/market/vakuumatory/' },
+      { name: 'Аксессуары для профтехники',url:'/market/aksessuary-dlya-proftekhniki/' },
+      { name: 'Профессиональные стирально-сушильные машины',url:'/market/professionalnye-stiralno-sushilnie-mashiny/' },
       { name: 'Стиральные машины', url: '/market/washing-machine/' },
       { name: 'Сушильные шкафы', url: '/market/sushilnye-shkafi/' },
       { name: 'Сушильные машины', url: '/market/sushilnye-mashiny/' },
@@ -160,7 +163,9 @@
         name: 'Каталог',
         urlRe: /^\/market\//,
         blocks: [
-          { id: 'cards', name: 'Карточки товаров на экране', selector: '[class*="product-card"], [class*="catalog-item"]' },
+          { id: 'cards', name: 'Карточки товаров на экране', selector: '.catalog-card, .product-card, .catalog-item' },
+          { id:'intro',name:'Текст о категории или подборке',selector:'main .simple-text__content' },
+          { id:'tags', name:'Названия тегов на странице', selector:'.catalog-tags .tags__item, .collection-tags .tags__item'  },
         ],
       },
       {
@@ -260,7 +265,7 @@
         }
       } catch (e) { /* ignore */ }
     }
-    return list;
+    return list.filter(w=>typeof w==="string");
   }
 
   function saveUserWords(list) {
@@ -311,63 +316,7 @@
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-  GM_addStyle(`
-    #fwc-panel{position:fixed;right:16px;bottom:16px;z-index:2147483647;width:375px;max-height:84vh;overflow:auto;background:#fff;color:#222;font:13px/1.4 Arial,sans-serif;border:1px solid #888;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.3)}
-    #fwc-panel *{box-sizing:border-box}
-    #fwc-panel header{padding:8px 10px;background:#333;color:#fff;cursor:pointer;display:flex;justify-content:space-between;position:sticky;top:0;z-index:1}
-    #fwc-body{padding:10px}
-    #fwc-panel h4{margin:12px 0 4px;font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.04em}
-    #fwc-panel label{display:block;margin:3px 0;cursor:pointer}
-    #fwc-panel label.fwc-sw-row{display:flex!important;align-items:center;gap:10px;margin:7px 0;cursor:pointer}
-    #fwc-panel .fwc-sw-row input{position:absolute!important;opacity:0!important;width:0!important;height:0!important;margin:0!important;pointer-events:none}
-    #fwc-panel .fwc-sw{flex:none;display:block;width:38px;height:22px;border-radius:11px;background:#bbb!important;position:relative;transition:background .15s}
-    #fwc-panel .fwc-sw::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 3px rgba(0,0,0,.35)}
-    #fwc-panel .fwc-sw-row input:checked + .fwc-sw{background:#2d7ff9!important}
-    #fwc-panel .fwc-sw-row input:checked + .fwc-sw::after{left:19px}
-    #fwc-panel .fwc-sw-row input:disabled + .fwc-sw{opacity:.45}
-    #fwc-panel .fwc-sw-t{flex:1}
-    #fwc-panel button{cursor:pointer;font:inherit}
-    #fwc-panel select,#fwc-panel input[type=number],#fwc-panel input[type=text]{width:100%;padding:5px;border:1px solid #bbb;border-radius:4px;margin:3px 0;font:inherit}
-    .fwc-btn{width:100%;padding:7px;margin:3px 0;border:1px solid #2d7ff9;background:#2d7ff9;color:#fff;border-radius:4px;font-weight:bold}
-    .fwc-btn.sec{background:#fff;color:#2d7ff9}
-    .fwc-btn.gray{background:#f2f2f2;color:#333;border-color:#ccc}
-    .fwc-btn.red{background:#d33;border-color:#d33}
-    .fwc-links a{display:inline-block;margin:2px 8px 2px 0;color:#2d7ff9}
-    .fwc-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 0;border-bottom:1px dashed #ddd}
-    .fwc-word{cursor:pointer;color:#c00;word-break:break-all}
-    .fwc-small{padding:1px 6px;border:1px solid #bbb;background:#f7f7f7;border-radius:3px;font-size:11px;white-space:nowrap}
-    .fwc-warn{color:#b36b00}
-    .fwc-ok{color:#2a8a2a}
-    .fwc-prod{padding:5px 0;border-bottom:1px solid #eee}
-    .fwc-prod a{color:#2d7ff9;font-weight:bold}
-    .fwc-prod small{color:#555;display:block}
-    #fwc-progress{margin:6px 0;padding:6px;background:#eef5ff;border-radius:4px}
-    #fwc-panel textarea{width:100%;height:70px;font:11px monospace}
-    #fwc-panel .fwc-ex{margin:12px 0;padding:8px;border:1px solid #ddd;border-radius:6px;background:#fafafa}
-    #fwc-panel .fwc-ex-h{font-weight:bold;color:#444;font-size:12px;margin-bottom:2px}
-    #fwc-panel .fwc-ex-sub{font-size:11px;color:#666;margin:3px 0}
-    #fwc-panel .fwc-ex-list{max-height:150px;overflow:auto;background:#fff;border:1px solid #e3e3e3;border-radius:4px;padding:2px 6px;margin:4px 0}
-    #fwc-panel .fwc-ret{border-color:#bbb;color:#444;background:#f7f7f7}
-    #fwc-panel .fwc-undo{position:sticky;top:34px;z-index:1;display:flex;align-items:center;gap:6px;padding:6px 8px;margin:0 0 8px;background:#2b8a3e;color:#fff;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.3)}
-    #fwc-panel .fwc-undo{overflow:hidden}
-    #fwc-panel .fwc-undo span{flex:1;word-break:break-all}
-    #fwc-panel .fwc-undo i{position:absolute;left:0;bottom:0;height:3px;width:100%;background:rgba(255,255,255,.7);transform-origin:left;animation:fwcShrink linear forwards}
-    @keyframes fwcShrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}
-    #fwc-panel .fwc-undo button{background:#fff;color:#2b8a3e;border:0;border-radius:4px;padding:3px 8px;font-weight:bold}
-    mark.fwc-mark{background:#ffe600!important;color:#000!important;outline:1px solid #e0a000;border-radius:2px}
-    body.fwc-picking,body.fwc-picking *{cursor:crosshair!important}
-
-    /* === Сворачиваемые секции === */
-    .fwc-section-header{display:flex;align-items:center;gap:6px;padding:5px 8px;margin:8px 0 2px;background:#eef2f7;border:1px solid #d0d8e4;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;color:#3a5070;text-transform:uppercase;letter-spacing:.03em;user-select:none}
-    .fwc-section-header:hover{background:#e0e8f2}
-    .fwc-section-header .fwc-arrow{transition:transform .15s;font-size:10px;color:#888}
-    .fwc-section-header.collapsed .fwc-arrow{transform:rotate(-90deg)}
-    .fwc-section-body{padding:2px 0 2px 4px}
-    .fwc-section-body.hidden{display:none}
-    .fwc-sub-item{padding-left:14px!important;color:#6a8ab5!important;font-size:12px!important}
-    .fwc-parent-item{font-weight:bold;color:#333!important}
-  `);
-
+  GM_addStyle('mark.fwc-mark{background:#ffdf80!important;color:#30220a!important;outline:1px solid #e8ad29;border-radius:3px}body.fwc-picking,body.fwc-picking *{cursor:crosshair!important}');
   /* ===================== ПОИСК СЛОВ ===================== */
 
   const WORD_RE = /[A-Za-z0-9][A-Za-z0-9''-]*/g;
@@ -424,8 +373,10 @@
   }
 
   function clearMarks() {
-    document.querySelectorAll('mark.fwc-mark').forEach(m => m.replaceWith(document.createTextNode(m.textContent)));
-    document.body.normalize();
+    const parents=new Set();
+    document.querySelectorAll('mark.fwc-mark').forEach(m=>{parents.add(m.parentNode);m.replaceWith(document.createTextNode(m.textContent))});
+    parents.forEach(p=>p.normalize());
+
   }
 
   function scanElement(root, allow, found, blockId, st, highlight = true) {
@@ -568,10 +519,79 @@
       ? [CONFIG.wholePage]
       : productBlocks().filter(b => ids.includes(b.id));
 
-  const panel = document.createElement('div');
-  panel.id = 'fwc-panel';
-  document.body.appendChild(panel);
 
+  const host=document.createElement('div');
+  host.id='fwc-panel';
+  document.body.appendChild(host);
+  const shadow=host.attachShadow({mode:'open'});
+  const style=document.createElement('style');
+  style.textContent=`:host{all:initial;color-scheme:light}
+*{box-sizing:border-box}
+#app{--red:#a31632;--ink:#212630;--soft:#66707e;--line:#e4e6eb;position:fixed;right:18px;bottom:18px;z-index:2147483647;font:14px/1.48 "Segoe UI",Arial,sans-serif;color:var(--ink);text-align:left}
+.shell{width:min(474px,calc(100vw - 36px));max-height:min(820px,calc(100dvh - 36px));display:flex;flex-direction:column;border-radius:20px;overflow:hidden;background:white;box-shadow:0 12px 50px #12162133,0 1px 5px #12162121;border:1px solid #1b253318}
+button,input,textarea,select{font:inherit;color:inherit}
+button,a,summary,label{cursor:pointer}
+button{border:none;background:none;padding:0}
+a{text-decoration:none;color:#85223a}
+a:hover{text-decoration:underline}
+button:hover{filter:brightness(.93)}
+:focus-visible{outline:3px solid #cb8494;outline-offset:1px}
+button:disabled, input:disabled, select:disabled{opacity:.5;cursor:default}
+.top,.launcher{display:flex;align-items:center;gap:12px;background:#20232b;color:white;padding:16px 19px}
+.launcher{border-radius:100px;box-shadow:0 4px 20px #0003;padding:9px 16px 9px 10px;font-weight:650}
+.logo{background:#b71936;color:white;border-radius:11px;width:36px;height:36px;display:grid;place-items:center;flex:none}
+.top strong{font-size:17px;letter-spacing:-.3px}.top small{color:#c3c6ce;font-size:12px;display:block}
+.spacer{flex:1}
+.icon{font-size:17px;border-radius:9px;width:31px;height:31px;color:white;background:#ffffff19}
+nav{display:flex;justify-content:space-between;padding:0 14px;border-bottom:1px solid var(--line);gap:3px}
+nav button{padding:14px 5px 11px;color:#555e6e;font-weight:600;border-bottom:3px solid transparent;font-size:13px}
+nav button.active{border-color:var(--red);color:var(--red)}
+main{padding:18px 20px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-width:thin;min-height:0}
+h2,h4,p{margin:0}h2{font-size:19px;letter-spacing:-.35px;line-height:1.26;margin-bottom:6px}
+h4,.eyebrow{font-size:12px;letter-spacing:.55px;text-transform:uppercase;color:var(--soft);margin:18px 0 7px;font-weight:700}
+p,.hint,.fwc-ex-sub,small{font-size:13px;color:var(--soft)}
+p{margin:6px 0 14px}
+.box,details,.fwc-ex{border-radius:13px;border:1px solid var(--line);padding:12px 14px;margin:12px 0}
+details>summary{font-weight:600}details p:last-child{margin-bottom:2px}
+.fwc-sw-row,.fwc-row,.flex,.fwc-undo,.tagrow,.stats{display:flex;gap:9px;align-items:center}
+.fwc-sw-row{padding:8px 0;border-bottom:1px solid #eef0f3}
+.fwc-sw-row input{width:17px;height:17px;accent-color:var(--red);margin:0 2px;flex:none}
+.fwc-sw{display:none}
+.fwc-row,.tagrow{padding:10px 0;border-bottom:1px solid var(--line);justify-content:space-between}
+.fwc-row:last-child,.tagrow:last-child{border:0}
+.fwc-word,.tagrow a,.fwc-row a{font-weight:600;text-align:left;flex:1;min-width:0}
+.fwc-word:hover{text-decoration:underline}
+input:not([type=checkbox]),textarea,select{border:1px solid #cdd1da;background:#fff;border-radius:10px;padding:10px 11px;width:100%;margin:7px 0;min-width:0}
+textarea{min-height:105px}
+.fwc-btn,.fwc-small,.fwc-undo button,.refresh{border-radius:10px;font-weight:600;padding:11px 12px;background:var(--red);color:white;margin:6px 0;width:100%}
+.sec,.fwc-small,.refresh,.fwc-undo button{background:#faedf0;color:#91203a}
+.gray{background:#f0f2f5;color:#394255}
+.fwc-small,.refresh,.fwc-undo button{flex:none;padding:7px 10px;font-size:12px;margin:0;width:auto}
+.fwc-undo,.fwc-ok,.fwc-warn,#fwc-progress,.note{background:#e8f6f1;color:#14604a;border-radius:11px;padding:10px 12px;margin:9px 0;font-size:13px}
+.fwc-warn{background:#fff3dd;color:#7e4c04}.note,#fwc-progress{background:#f0f3f8;color:#354052}
+.fwc-undo{flex:none;margin:10px 14px 0;gap:6px;padding:8px 10px}
+.fwc-undo span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fwc-ex-h{font-weight:650}.fwc-ex-list{max-height:210px;overflow:auto}
+.fwc-section-header{display:flex;gap:7px;align-items:center;font-weight:600;margin-top:8px;background:#f3f4f7;padding:11px;border-radius:9px;cursor:pointer}
+.fwc-arrow{font-size:10px;color:var(--red)}.collapsed .fwc-arrow{transform:rotate(-90deg)}
+.fwc-links a{display:block;padding:8px 6px;border-bottom:1px solid var(--line)}
+.fwc-links .fwc-sub-item{padding-left:16px;font-size:13px;color:#576275}
+.hidden,[hidden]{display:none!important}
+.stats{align-items:stretch;margin:12px 0}
+.stats>div{background:#f4f5f7;flex:1;border-radius:12px;padding:10px;font-size:12px;color:#596171}
+.stats b{display:block;font-size:23px;color:var(--ink)}
+.stats>div:first-child{background:#faedf0}.stats>div:first-child b{color:var(--red)}
+.tagrow a{color:var(--ink);font-weight:500}.tagrow a:hover{color:var(--red)}
+mark{background:#ffdfa4;color:#442808;border-radius:3px}
+.tagtools{position:sticky;top:-18px;background:white;padding:5px 0 8px;z-index:1;border-bottom:1px solid var(--line)}
+.tagtools input[type=checkbox]{accent-color:var(--red)}
+.foot{padding:10px 18px;font-size:12px;color:var(--soft);background:#f7f8fa;border-top:1px solid var(--line)}
+.foot button{font-weight:600;color:var(--red)}
+@media(max-width:500px){#app{right:7px;bottom:7px}.shell{width:calc(100vw - 14px);max-height:calc(100dvh - 14px)}main{padding:14px}.top{padding:12px}nav{padding:0 6px}nav button{font-size:12px;padding:10px 2px}.tagtools{top:-14px}.tagrow{gap:5px}.fwc-small{padding:6px}.flex{flex-wrap:wrap}}
+`;
+  const panel=document.createElement('div');
+  panel.id='app';
+  shadow.append(style,panel);
   /* ===================== ПРОВЕРКА ТЕКУЩЕЙ СТРАНИЦЫ ===================== */
 
   function run(blocks, title) {
@@ -603,6 +623,7 @@
     if (!pageType) return;
     const blocks = pageType.blocks.filter(b => selected.has(b.id));
     if (blocks.length) run(blocks, pageType.name);
+    else panel.querySelector('[data-act="run"]').textContent='Отметьте хотя бы один блок';
   }
 
   const runWhole = () => run([CONFIG.wholePage], 'Вся страница');
@@ -610,20 +631,28 @@
 
   /* ===================== МАССОВАЯ ПРОВЕРКА КАТАЛОГА ===================== */
 
-  async function fetchDoc(url) {
-    const r = await fetch(url, { credentials: 'same-origin' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return new DOMParser().parseFromString(await r.text(), 'text/html');
-  }
 
+  async function fetchDoc(url,options={}) {
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),25000);
+    try {
+      const r=await fetch(url,{credentials:'same-origin',...options,signal:controller.signal});
+      if(!r.ok)throw Error('HTTP '+r.status);
+      if(r.url && new URL(r.url).origin!==location.origin)throw Error('Переход на другой сайт');
+      return new DOMParser().parseFromString(await r.text(),'text/html');
+    } finally {clearTimeout(timer)}
+  }
   const pageKey = u => {
     const x = new URL(u);
     return x.pathname + x.search;
   };
 
   function collectProducts(doc, baseUrl, catalogPath, links) {
-    doc.querySelectorAll('a[href]').forEach(a => {
-      if (a.closest(CONFIG.exclude)) return;
+    const grid=doc.querySelector('.js-catalog_products,.catalog-list__main,.catalog-list');
+    const scope=grid || doc.querySelector('main') || doc;
+    const prefix=catalogPath.match(/^\/market\/[^/]+\//)?.[0] || catalogPath;
+    scope.querySelectorAll('a[href]').forEach(a => {
+      if (a.closest('header,footer,#fwc-panel') || (!grid && !a.closest('.catalog-card,.product-card,.catalog-item'))) return;
 
       let u;
       try {
@@ -634,7 +663,7 @@
 
       if (u.origin !== location.origin) return;
       if (!/^\/market\/.+\.html$/.test(u.pathname)) return;
-      if (!u.pathname.startsWith(catalogPath)) return;
+      if (!grid && !u.pathname.startsWith(prefix)) return;
 
       links.add(u.pathname);
     });
@@ -653,6 +682,7 @@
       }
 
       if (u.origin !== location.origin || u.pathname !== basePath) return;
+      if ([...u.searchParams].some(([key,val])=>/^(?:pagen_\d+|page)$/i.test(key) && val==='1') && !CONFIG.bulk.paginationRe.test(new URL(baseUrl).search)) return;
       if (CONFIG.bulk.paginationRe.test(u.search)) out.push(u.href);
     });
 
@@ -677,8 +707,12 @@
       roots.forEach(r => scanElement(r, RAW_ALLOW, tmp, b.id, st, false));
       tmp.forEach(t => hits.push({ block: b.id, word: t.word }));
 
-      const textNodes = roots
-        .map(r => (r.textContent || '').replace(/\s+/g, ' ').trim())
+      const textNodes = roots.map(r=>{
+        const copy=r.cloneNode(true);
+        copy.querySelectorAll(CONFIG.exclude).forEach(n=>n.remove());
+        copy.querySelectorAll('br,p,li,div,td').forEach(n=>n.append(' '));
+        return copy.textContent.replace(/\s+/g,' ').trim();
+      })
         .filter(Boolean);
 
       if (textNodes.length) {
@@ -736,7 +770,7 @@
       catalogName = h1el ? h1el.textContent.trim() : catalogPath;
     } else {
       const cat = CONFIG.catalogs.find(c => c.url === bulk.catalog);
-      catalogName = cat ? cat.name : catalogPath;
+      catalogName = tagSource?.url===bulk.catalog ? tagSource.name : cat?.name || catalogPath;
     }
 
     try {
@@ -753,29 +787,27 @@
 
       while (queue.length && !bulk.cancel) {
         const item = queue.shift();
-        const doc = item.doc;
         const url = item.url;
+        let doc = item.doc;
+        if(!doc) {
+          try { await sleep(CONFIG.bulk.delayMs); if(bulk.cancel)break; doc=await fetchDoc(url); }
+          catch(e){errors.push(pageKey(url)+' · '+e.message);continue}
+        }
 
         pages++;
         collectProducts(doc, url, catalogPath, links);
 
-        if (bulk.paging) {
+        if (bulk.paging && !bulk.cancel && (!bulk.limit || links.size<bulk.limit)) {
           for (const pu of paginationUrls(doc, url)) {
             const k = pageKey(pu);
+            if (bulk.cancel) break;
             if (visited.has(k) || visited.size >= CONFIG.bulk.maxPages) continue;
-
             visited.add(k);
-
-            try {
-              queue.push({ doc: await fetchDoc(pu), url: pu });
-            } catch (e) {
-              errors.push('Страница каталога ' + k + ': ' + e.message);
-            }
-
-            await sleep(CONFIG.bulk.delayMs);
+            queue.push({url:pu});
           }
         }
 
+        if(bulk.limit && links.size>=bulk.limit)break;
         setProgress(`Сбор карточек: страниц каталога ${pages}, найдено ${links.size}`);
       }
 
@@ -834,7 +866,7 @@
     bulk.running = false;
     bulk.progress = '';
     saveReport();
-    render();
+    render(tab==='catalog');
   }
 
   const UNDO_MS = 8000;
@@ -946,7 +978,7 @@
     const rep = bulk.report;
     if (!rep) return;
 
-    const q = v => '"' + String(v || '').replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"';
+    const q = v => '"' + String(v || '').replace(/^(?=\s*[=+@-])/,"'").replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"';
     const allow = getAllow();
 
     const headers = ['Страница', 'Название', 'Полный текст блока'];
@@ -1014,17 +1046,19 @@
     });
     const words = [...map.values()].sort((a, b) => b.count - a.count);
 
-    function highlightWordsInText(text, hits) {
-      if (!text) return '';
-      let safe = esc(text);
-      const uniqueWords = [...new Set(hits.map(h => h.word))].sort((a, b) => b.length - a.length);
-      uniqueWords.forEach(w => {
-        const regex = new RegExp('(\\b' + w.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&') + '\\b)', 'gi');
-        safe = safe.replace(regex, '<mark class="highlight">$1</mark>');
-      });
-      return safe;
+
+    function highlightWordsInText(text,hits){
+      const words=new Set(hits.map(h=>h.word.toLowerCase()));
+      let html='',pos=0;
+      for(const h of findForeign(text,new Set(),{depth:0})){
+        if(!words.has(h.word.toLowerCase()))continue;
+        html+=esc(text.slice(pos,h.start))+'<mark class="highlight">'+esc(h.word)+'</mark>';
+        pos=h.end;
+      }
+      return html+esc(text.slice(pos));
     }
 
+    const checkedCount=rep.products.filter(p=>!p.error && Object.values(p.found||{}).some(Boolean)).length;
     let html = `<!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -1038,7 +1072,7 @@
     .meta{color:#64748b;font-size:13px}
     .stats-grid{display:flex;gap:14px;flex-wrap:wrap;margin:18px 0}
     .stat-card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 18px;min-width:140px;flex:1}
-    .stat-card .num{font-size:24px;font-weight:bold;color:#2563eb}
+    .stat-card .num{font-size:24px;font-weight:bold;color:#a31632}
     .stat-card .label{font-size:11px;text-transform:uppercase;color:#64748b;font-weight:600;margin-top:2px}
     .words-box{margin:20px 0;background:#fafafa;border:1px solid #e5e7eb;border-radius:8px;padding:16px}
     .words-box h3{margin:0 0 10px;font-size:14px;color:#334155;text-transform:uppercase}
@@ -1046,13 +1080,13 @@
     .word-badge{background:#fee2e2;border:1px solid #fca5a5;color:#991b1b;padding:4px 10px;border-radius:16px;font-size:13px;font-weight:bold}
     .word-badge span{color:#b91c1c;font-size:11px;font-weight:normal;margin-left:4px}
     .search-input{width:100%;box-sizing:border-box;padding:12px 16px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;margin:18px 0;outline:none}
-    .search-input:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
+    .search-input:focus{border-color:#a31632;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
     .items-list{margin-top:16px}
     .item-card{border:1px solid #e2e8f0;border-radius:8px;padding:16px 20px;margin-bottom:14px;background:#fff;transition:border-color .15s}
     .item-card:hover{border-color:#94a3b8}
     .item-card.hidden{display:none}
     .item-title{font-size:16px;font-weight:bold;margin-bottom:8px}
-    .item-title a{color:#2563eb;text-decoration:none}
+    .item-title a{color:#a31632;text-decoration:none}
     .item-title a:hover{text-decoration:underline}
     .words-line{margin:8px 0;font-size:13px;color:#b91c1c;background:#fff1f2;padding:6px 12px;border-radius:6px;display:inline-block}
     .item-text{margin-top:10px;padding:12px 16px;background:#f8fafc;border-left:4px solid #3b82f6;font-size:13px;line-height:1.6;color:#334155;border-radius:0 6px 6px 0;white-space:pre-wrap;max-height:300px;overflow-y:auto}
@@ -1064,7 +1098,7 @@
   <div class="wrapper">
     <header>
       <h1>Отчёт: ${esc(rep.catalogName)} ${rep.cancelled ? '<span style="color:#ef4444;font-size:14px">(Прервано)</span>' : ''}</h1>
-      <div class="meta">Сайт: <b>miele-store.ru</b> · Проверено карточек: <b>${rep.products.length}</b> · С замечаниями: <b>${withHits.length}</b></div>
+      <div class="meta">Сайт: <b>miele-store.ru</b> · Проверено карточек: <b>${checkedCount}</b> · С замечаниями: <b>${withHits.length}</b></div>
     </header>
 
     <div class="stats-grid">
@@ -1074,7 +1108,7 @@
       </div>
       <div class="stat-card">
         <div class="num" style="color:${withHits.length ? '#dc2626' : '#16a34a'}">${withHits.length}</div>
-        <div class="label">С ошибками</div>
+        <div class="label">С находками</div>
       </div>
       <div class="stat-card">
         <div class="num" style="color:${totalHits ? '#dc2626' : '#16a34a'}">${totalHits}</div>
@@ -1095,7 +1129,7 @@
       </div>
     </div>
 
-    <input type="text" id="reportSearch" class="search-input" placeholder="🔍 Быстрый поиск по названию карточки, слову или тексту описания...">
+    <input type="text" id="reportSearch" class="search-input" placeholder="Быстрый поиск по названию карточки, слову или тексту описания...">
 
     <div class="items-list" id="itemsList">`;
 
@@ -1103,19 +1137,20 @@
 
       withHits.forEach(p => {
         const wordsFormatted = formatWordsSummary(p.hits);
-        const highlightedText = highlightWordsInText(p.descText || '', p.hits);
+        const fullText=[...new Set(p.hits.map(h=>h.block))].map(id=>p.blockTexts?.[id]).filter(Boolean).join(' | ')||p.descText||'';
+        const highlightedText = highlightWordsInText(fullText,p.hits);
 
         html += `
-      <div class="item-card" data-search="${esc(p.title.toLowerCase())} ${esc(p.hits.map(h => h.word).join(' ').toLowerCase())} ${esc((p.descText || '').toLowerCase())}">
+      <div class="item-card" data-search="${esc(p.title.toLowerCase())} ${esc(p.hits.map(h => h.word).join(' ').toLowerCase())} ${esc(fullText.toLowerCase())}">
         <div class="item-title"><a href="${esc(location.origin + p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a></div>
-        <div class="words-line">🚨 <b>Найденные слова:</b> ${esc(wordsFormatted)}</div>
+        <div class="words-line"><b>Найденные слова:</b> ${esc(wordsFormatted)}</div>
         ${highlightedText ? `<div class="item-text">${highlightedText}</div>` : ''}
       </div>`;
       });
 
       html += `</div>`;
     } else {
-      html += `<div class="empty-msg">✔ Английских слов не найдено! Все карточки чистые.</div>`;
+      html += `<div class="empty-msg">✔ В проверенном тексте совпадений нет.</div>`;
     }
 
     html += `
@@ -1152,15 +1187,19 @@
     const totalHits = prods.reduce((s, p) => s + p.hits.length, 0);
 
     let h = `<h4>Отчёт: ${esc(rep.catalogName)}${rep.cancelled ? ' (остановлено)' : ''}</h4>`;
-    h += `<div>Проверено карточек: <b>${rep.products.length}</b> (страниц каталога: ${rep.pages})</div>`;
-    h += `<div>С замечаниями: <b>${withHits.length}</b>, всего слов: <b>${totalHits}</b></div>`;
-
+    const skipped=rep.products.filter(p=>!p.error && !Object.values(p.found||{}).some(Boolean));
+    const checked=rep.products.filter(p=>!p.error).length-skipped.length;
+    h+='<div class="stats"><div><b>'+withHits.length+'</b>С находками</div><div><b>'+checked+'</b>Проверено</div><div><b>'+totalHits+'</b>Совпадений</div></div>';
+    h+='<div class="hint">Страниц каталога — '+rep.pages+' · Найдено товаров — '+rep.linksFound+'</div>';
+    const missed=rep.blocks.map(b=>[b.name,rep.products.filter(p=>!p.error && p.found?.[b.id]===false).length]).filter(x=>x[1]);
+    if(missed.length)h+='<details><summary>Какие блоки не найдены</summary>'+missed.map(([name,n])=>'<p>'+esc(name)+' · '+n+' из '+rep.products.length+'</p>').join('')+'</details>';
+    if(skipped.length)h+='<div class="fwc-warn">Ни один выбранный блок не найден в карточках ('+skipped.length+'). Повторите проверку целиком.</div>';
     if (!rep.linksFound) {
       h += `<div class="fwc-warn">⚠ Ссылки на карточки не найдены. Откройте каталог, где видны товары, и запустите с пункта «Текущая страница».</div>`;
     }
 
     if (rep.errors.length) {
-      h += `<div class="fwc-warn">⚠ Ошибок загрузки: ${rep.errors.length} (подробности в консоли F12)</div>`;
+      h += `<div class="fwc-warn">⚠ Ошибок загрузки: ${rep.errors.length}</div><details><summary>Показать ошибки</summary>${rep.errors.map(x=>'<p>'+esc(x)+'</p>').join('')}</details>`;
     }
 
     const map = new Map();
@@ -1185,16 +1224,17 @@
       ).join('');
     }
 
-    h += renderExceptions();
 
+    if(withHits.length) h+='<details><summary>Карточки с замечаниями · '+withHits.length+'</summary>'+
+      withHits.map(p=>'<div class="fwc-row"><a href="'+esc(p.url)+'" target="_blank" rel="noopener" data-open="'+esc(p.url)+'">'+esc(p.title)+'</a><b>'+p.hits.length+'</b></div>').join('')+'</details>';
     if (withHits.length) {
-      h += `<button class="fwc-btn" data-act="html" style="background:#243242;border-color:#243242;margin-top:6px">🌐 Открыть HTML-отчёт с текстом и подсветкой</button>` +
-           `<button class="fwc-btn sec" data-act="csv">📥 Скачать CSV-отчёт (1 строка на товар)</button>`;
-    } else if (rep.products.length) {
-      h += `<div class="fwc-ok" style="margin-top:6px">Английских слов не найдено ✔</div>`;
+      h += `<button class="fwc-btn" data-act="html" style="background:#243242;border-color:#243242;margin-top:6px">Открыть HTML-отчёт с текстом и подсветкой</button>` +
+           `<button class="fwc-btn sec" data-act="csv">Скачать CSV-отчёт (1 строка на товар)</button>`;
+    } else if (rep.products.length && !rep.errors.length && !skipped.length && !rep.cancelled) {
+      h += `<div class="fwc-ok" style="margin-top:6px">В проверенных блоках нет замечаний</div>`;
     }
 
-    h += `<button class="fwc-btn gray" data-act="bulk-hide">Скрыть отчёт</button>`;
+    h += `<button class="fwc-btn gray" data-act="bulk-hide">Удалить отчёт</button>`;
 
     return h;
   }
@@ -1243,7 +1283,7 @@
   /* ===================== РЕНДЕР СЕКЦИЙ ССЫЛОК ===================== */
 
   function renderLinks() {
-    let h = '<h4>Разделы сайта</h4>';
+    let h = '';
 
     const groups = [];
     let currentGroup = null;
@@ -1293,18 +1333,162 @@
     return h;
   }
 
-  function render() {
-    let body = '';
-
-    if (lastExcluded) {
-      const w = lastExcluded.words;
-      const left = Math.max(0, UNDO_MS - (Date.now() - lastExcluded.t));
-
-      body += `<div class="fwc-undo"><span>Исключено: <b>${esc(w.slice(0, 3).join(', '))}</b>${w.length > 3 ? ' и ещё ' + (w.length - 3) : ''}</span>` +
-        `<button data-act="undo">↩ Вернуть</button><button data-act="undo-close" title="Закрыть">✕</button>` +
-        `<i style="animation-duration:${UNDO_MS}ms;animation-delay:-${UNDO_MS - left}ms"></i></div>`;
+  // Берём категории из меню и сохраняем известные разделы для страниц без меню.
+  const categories = new Map(CONFIG.catalogs.map(c=>[c.url,c.name]));
+  for (const link of CONFIG.links) {
+    if (/^\/market\/[^/]+\/$/.test(link.url) && !link.sub) categories.set(link.url,link.name);
+  }
+  for (const a of document.querySelectorAll('header a[href*="/market/"], .dropdown-menu a[href]')) {
+    if (a.origin!==location.origin || !/^\/market\/[^/]+\/$/.test(a.pathname)) continue;
+    const label=a.textContent.replace(/\s+/g,' ').trim();
+    if (label && label.length<85 && !categories.has(a.pathname)) categories.set(a.pathname,label);
+  }
+  CONFIG.catalogs=Array.from(categories,([url,name])=>({url,name})).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  const currentCategory = location.pathname.replace(/^\/tags\//,'/market/').match(/^\/market\/[^/]+\//)?.[0];
+  const tags = {category:categories.has(currentCategory)?currentCategory:'/market/washing-machine/',
+    search:'',foreign:false,cache:new Map(),pending:new Set(),errors:new Map()};
+  let tagSource=null;
+  function collectTags(scope,category,map) {
+    for (const a of scope.querySelectorAll('a.tags__item[href]')) {
+      let u;
+      try { u=new URL(a.getAttribute('href'),location.origin+category); } catch {continue}
+      const name=a.textContent.replace(/\s+/g,' ').trim();
+      if (u.origin!==location.origin || !u.pathname.startsWith('/market/') || u.pathname===category ||
+          u.pathname.endsWith('.html') || !name || /^другие подборки$/i.test(name)) continue;
+      const url=u.pathname+u.search;
+      map.set(url,{name,url,other:!u.pathname.startsWith(category)});
     }
-
+  }
+  async function loadTags(category,refresh=false) {
+    if(tags.pending.has(category) || (!refresh && tags.cache.has(category))) return;
+    tags.pending.add(category);
+    tags.errors.delete(category);
+    if(tab==='tags') render();
+    const items=new Map();
+    let expected=0,partial=false;
+    try {
+      const doc=location.pathname===category && !refresh && document.querySelector('.catalog-tags')?
+        document : await fetchDoc(category);
+      const section=doc.querySelector('.catalog-tags.js-catalog-tags-move,.catalog-tags');
+      if(!section && !doc.querySelector('.catalog,.catalog-list,main h1')) throw Error('Категория не загрузилась');
+      if(section) {
+        collectTags(section,category,items);
+        const field=name=>section.querySelector('input[name="'+name+'"]')?.value;
+        const id=field('BLOCK_ID');
+        const url=field('BLOCK_URL');
+        expected=Number(field('COUNT_ALL'))||0;
+        if(id && /^\d+$/.test(id) && /^\/market\/[^/]+\/$/.test(url) && section.querySelector('.js-tags_data')) {
+          // Тот же запрос, что у кнопки «Показать ещё».
+          try {
+            const all=await fetchDoc('/ajax/front.php',{method:'POST',
+              headers:{'X-Requested-With':'XMLHttpRequest'},
+              body:new URLSearchParams({action:'tagsListNew',BLOCK_URL:url,BLOCK_ID:id,COUNT:'ALL'})});
+            collectTags(all,category,items);
+          } catch { partial=true; }
+        }
+      }
+      const numbered=()=>[...items.keys()].filter(k=>!/^\/market\/[^/]+\/type-(nov|hit|akcii)\/$/.test(k)).length;
+      if(partial || numbered()<expected || section?.querySelector('a[href^="/tags/"]') && !expected) {
+        try {
+          const index=await fetchDoc(category.replace('/market/','/tags/'));
+          collectTags(index,category,items);
+          if(expected && numbered()>=expected) partial=false;
+        } catch { partial=true; }
+      }
+      if(partial || numbered()<expected) tags.errors.set(category,'Список может быть неполным. Нажмите «Обновить», чтобы повторить загрузку.');
+      if(items.size || !tags.cache.has(category)) tags.cache.set(category,[...items.values()]);
+    } catch (e) {
+      tags.errors.set(category,'Не удалось загрузить раздел. '+e.message+'. Повторите загрузку.');
+    } finally {
+      tags.pending.delete(category);
+      if(tab==='tags' && tags.category===category) render();
+    }
+  }
+  const normalized=s=>s.toLowerCase().replace(/ё/g,'е').trim();
+  function tagRows() {
+    const {category,cache,search,foreign}=tags;
+    const list=cache.get(category)||[], allow=getAllow();
+    let count=0,total=0;
+    const html=list.map(({name,url,other},idx)=>{
+      const hits=findForeign(name,allow,{depth:0});
+      if(hits.length) total++;
+      if(foreign&&!hits.length || !normalized(search).split(/\s+/).every(w=>normalized(name).includes(w)))return '';
+      count++;
+      let start=0,label='';
+      for(const h of hits) {
+        label+=esc(name.slice(start,h.start))+'<mark>'+esc(h.word)+'</mark>';
+        start=h.end;
+      }
+      label+=esc(name.slice(start));
+      return '<div class="tagrow"><a href="'+esc(url)+'" target="_blank" rel="noopener" title="Открыть подборку в новой вкладке">'+label+''+(other?'<br><small>Ссылка в другой раздел</small>':'')+'</a>'+
+        '<button class="fwc-small" data-tag="'+idx+'" '+(bulk.running?'disabled':'')+' title="Настроить проверку товаров в подборке">Карточки →</button></div>';
+    }).join('');
+    if(!list.length) return tags.pending.has(category)||tags.errors.has(category)?'':'<p>Для этой категории на сайте нет тегов.</p>';
+    return '<div class="hint">Показано '+count+' из '+list.length+' · С латиницей '+total+'</div>'+(html||'<p>Совпадений нет. Измените запрос или снимите фильтр.</p>');
+  }
+  function tagView() {
+    const k=tags.category;
+    return '<h2>Теги каталога</h2><p>Название открывает подборку в новой вкладке. Кнопка «Карточки» ведёт к настройкам проверки товаров. Слова для проверки выделены жёлтым.</p>'+
+      '<label>Категория<select data-category>'+options(k)+'</select></label>'+
+      '<div class="flex"><a href="'+esc(k)+'" target="_blank" rel="noopener">Открыть категорию</a><span class="spacer"></span><button class="refresh" data-act="refresh">Обновить</button></div>'+
+      (tags.pending.has(k)?'<div class="note" role="status">Загружаю теги…</div>':'')+
+      (tags.errors.has(k)?'<div class="fwc-warn">'+esc(tags.errors.get(k))+'</div>':'')+
+      '<div class="tagtools"><input type="search" data-search aria-label="Поиск по тегам" placeholder="Поиск по тегам категории" value="'+esc(tags.search)+'">'+
+      '<label><input type="checkbox" data-foreign '+(tags.foreign?'checked':'')+'> Только с латиницей</label></div>'+
+      '<div id="tagrows">'+tagRows()+'</div>';
+  }
+  function options(value) {
+    return CONFIG.catalogs.map(c=>'<option value="'+esc(c.url)+'" '+(c.url===value?'selected':'')+'>'+esc(c.name)+'</option>').join('');
+  }
+  let tab='page';
+  const tabs={page:'Страница',catalog:'Каталог',tags:'Теги',links:'Ссылки',words:'Словарь'};
+  const logo='<span class="logo"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 11h10M4 17h5M13 17l3 3 5-7"/></svg></span>';
+  function helpView(){
+    return '<h2>Как проверить текст</h2><p>Скрипт находит слова с латинскими буквами. Каждую находку стоит прочитать в контексте. Скрипт не изменяет товары на сайте.</p>'+
+      '<details open><summary>Проверить открытую страницу</summary><p>Во вкладке «Страница» отметьте нужные блоки и нажмите «Проверить выбранное». Нажмите на найденное слово, чтобы перейти к нему. Повторный клик покажет следующее совпадение.</p></details>'+
+      '<details><summary>Проверить подборку по тегу</summary><p>В «Тегах» выберите категорию. Поиск работает по части названия. Подсветка показывает латиницу в самих названиях. Нажмите на название, чтобы открыть подборку, или «Карточки», чтобы проверить её товары.</p></details>'+
+      '<details><summary>Проверить сразу несколько товаров</summary><p>В «Каталоге» выберите раздел, блоки и лимит. Для пробы укажите 5. Ноль означает все найденные карточки. Оставьте вкладку открытой до завершения. Остановка сохраняет частичный результат.</p></details>'+
+      '<details><summary>Что означает результат</summary><p>Жёлтый цвет отмечает слова для проверки. Если блок не найден, его текст не проверен. Скрипт видит только загруженный текст, без изображений и PDF. В режиме «Вся страница» пропускаются меню, подвал и некоторые служебные элементы.</p></details>'+
+      '<details><summary>Почему слово пропущено</summary><p>Пропускаются слова с цифрами, одиночные буквы, адреса, текст в круглых скобках и слова из словаря. Для wok действует отдельное правило, оно проверяется и в скобках.</p></details>'+
+      '<details><summary>Как убрать лишние замечания</summary><p>«Исключить» разрешает слово во всех будущих проверках на этом компьютере. Сразу после клика доступна отмена. Позже слово можно вернуть во вкладке «Словарь».</p></details>'+
+      '<details><summary>Где найти отчёт</summary><p>Результат остаётся в «Каталоге» до следующего запуска или удаления. HTML показывает тексты с подсветкой, CSV содержит по одной строке на товар с замечаниями.</p></details>';
+  }
+  function undoBanner(){
+    if(!lastExcluded) return '';
+    const words=lastExcluded.words;
+    const label=words.slice(0,3).join(', ')+(words.length>3?' и ещё '+(words.length-3):'');
+    return '<div class="fwc-undo"><span role="status" title="'+esc(label)+'">Исключено: <b>'+esc(label)+'</b></span>'+
+      '<button data-act="undo">↩ Вернуть</button><button data-act="undo-close" aria-label="Закрыть" title="Закрыть">✕</button></div>';
+  }
+  function frame(body,reset){
+    const y=reset?0:panel.querySelector('main')?.scrollTop||0;
+    const search=panel.querySelector('[data-search]');
+    const restore=search && shadow.activeElement===search;
+    panel.innerHTML=collapsed?'<button class="launcher" data-act="collapse">'+logo+(bulk.running?'Проверка идёт…':'Проверка текста')+'</button>':
+      '<section class="shell" aria-label="Проверка текста"><div class="top">'+logo+'<div><strong>Проверка текста</strong><small>Miele Store · 1.0.1</small></div><div class="spacer"></div>'+
+      '<button class="icon" data-tab="help" aria-label="Как пользоваться" title="Как пользоваться">?</button><button class="icon" data-act="collapse" aria-label="Свернуть" title="Свернуть">−</button></div>'+
+      '<nav>'+Object.entries(tabs).map(([id,name])=>'<button data-tab="'+id+'" class="'+(id===tab?'active':'')+'">'+name+(id==='catalog'&&bulk.running?' •':'')+'</button>').join('')+'</nav>'+
+      undoBanner()+'<main>'+body+'</main><div class="foot flex"><span>'+(bulk.running?'Проверка каталога идёт…':'Тексты на сайте не меняются')+'</span><span class="spacer"></span><button data-tab="'+(bulk.running?'catalog':'help')+'">'+(bulk.running?'К проверке':'Как пользоваться')+'</button></div></section>';
+    if(!collapsed) {
+      panel.querySelector('main').scrollTop=y;
+      if(restore) panel.querySelector('[data-search]')?.focus({preventScroll:true});
+    }
+  }
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && picking){
+      picking=false;pickText='';document.body.classList.remove('fwc-picking');render();
+    }
+  });
+  function switchTab(id) {
+    if(picking){picking=false;pickText='';document.body.classList.remove('fwc-picking')}
+    tab=id;render(true);
+    if(id==='tags')loadTags(tags.category);
+  }
+  function render(reset=false) {
+    let body='';
+    if(collapsed) return frame('',true);
+    if(tab==='page'){
+      body+='<h2>Проверить страницу</h2><p>Выберите, где искать слова на латинице. Найденные слова будут выделены жёлтым прямо на сайте.</p>';
     if (pageType && pageType.id === 'product' && bulk.report) {
       const rec = bulk.report.products.find(x => x.url === location.pathname);
 
@@ -1321,11 +1505,11 @@
 
         body += `<div style="background:#fff8e1;border:1px solid #f0d27a;border-radius:4px;padding:6px;margin-bottom:6px">` +
           (openedFromReport
-            ? '📋 Открыто из отчёта каталога «' + esc(bulk.report.catalogName) + '».<br>'
-            : '📋 Эта карточка есть в отчёте «' + esc(bulk.report.catalogName) + '».<br>') +
+            ? 'Открыто из отчёта каталога «' + esc(bulk.report.catalogName) + '».<br>'
+            : 'Эта карточка есть в отчёте «' + esc(bulk.report.catalogName) + '».<br>') +
           (vh.length
             ? `В отчёте: <b>${vh.length}</b> (${parts})`
-            : '<span class="fwc-ok">В отчёте замечаний не было ✔</span>') +
+            : rec.error || !Object.values(rec.found||{}).some(Boolean) ? '<span class="fwc-warn">Не удалось проверить карточку</span>' : '<span class="fwc-ok">В проверенных блоках замечаний нет</span>') +
           `<button class="fwc-btn sec" data-act="rep-run">Подсветить на странице как в отчёте</button>` +
           (bulk.report.sourceUrl
             ? `<button class="fwc-btn gray" data-act="back">← Вернуться к каталогу и отчёту</button>`
@@ -1333,8 +1517,6 @@
           `</div>`;
       }
     }
-
-    body += renderLinks();
 
     if (pageType) {
       body += `<h4>Эта страница: ${esc(pageType.name)}</h4>` +
@@ -1351,11 +1533,11 @@
       body += `<h4>Результат: ${esc(result.title)}</h4>`;
 
       body += result.stats.map(s => {
-        if (!s.blocks) return `<div class="fwc-warn">⚠ ${esc(s.name)}: блок не найден (проверьте селектор)</div>`;
+        if (!s.blocks) return `<div class="fwc-warn">⚠ ${esc(s.name)}: блок не найден — этот раздел не проверен</div>`;
         return `<div>${esc(s.name)}: проверено блоков <b>${s.blocks} шт.</b> (найдено замечаний: <b>${s.hits}</b> ${s.hits ? '' : '<span class="fwc-ok">✔</span>'})</div>`;
       }).join('');
 
-      body += `<div style="margin-top:4px">Всего найдено: <b>${result.found.length}</b></div>`;
+      body+='<div class="note">Совпадений — <b>'+result.found.length+'</b>'+(result.found.length?'. Нажмите на слово, чтобы перейти к нему. Повторный клик покажет следующее совпадение.':'')+'</div>';
 
       const map = new Map();
 
@@ -1370,13 +1552,14 @@
         `<button class="fwc-small" data-allow="${esc(v.word)}">исключить</button></div>`
       ).join('');
 
-      body += renderExceptions();
-    }
 
-    body += `<h4>Все карточки каталога</h4>`;
-
-    const opts = [];
-
+      }
+    } else if(tab==='catalog'){
+      body+='<h2>Проверка карточек</h2><p>Выберите источник и нужные части карточки. Для первой проверки задайте лимит 5 товаров.</p>';
+      if(bulk.report) body+='<details '+(bulk.report.sourceUrl===(bulk.catalog==='current'?location.href:new URL(bulk.catalog,location.origin).href)?'open':'')+'><summary>Последний отчёт</summary>'+renderBulkReport()+'</details>';
+      if (tagSource && bulk.catalog===tagSource.url) body+='<div class="note"><b>Подборка</b><br>'+esc(tagSource.name)+'</div>';
+      const opts=[];
+      if(tagSource)opts.push('<option value="'+esc(tagSource.url)+'" '+(bulk.catalog===tagSource.url?'selected':'')+'>Подборка · '+esc(tagSource.name)+'</option>');
     if (isCatalogPage) {
       const h1el = document.querySelector('h1');
       const h1text = h1el ? h1el.textContent.trim() : location.pathname;
@@ -1400,28 +1583,46 @@
       body += `<div id="fwc-progress">${esc(bulk.progress)}</div><button class="fwc-btn red" data-act="bulk-stop">Остановить</button>`;
     } else {
       if (bulk.progress) body += `<div class="fwc-warn">${esc(bulk.progress)}</div>`;
-      body += `<button class="fwc-btn" data-act="bulk-run">Проверить все карточки каталога</button>`;
+      body += `<button class="fwc-btn" data-act="bulk-run">Начать проверку карточек</button>`;
     }
 
-    if (bulk.report) body += renderBulkReport();
 
-    if (!result && !bulk.report) body += renderExceptions();
-
-    body += `<h4>Инструменты</h4><button class="fwc-btn gray" data-act="pick">🔍 Узнать класс блока (клик по странице)</button>`;
+    } else if(tab==='links') body+='<h2>Разделы сайта</h2><p>Откройте раздел, затем выберите «Страница» для проверки текста.</p>'+renderLinks();
+    else if(tab==='tags') body+=tagView();
+    else if(tab==='help')body+=helpView();
+    else if(tab==='words'){
+      body+='<h2>Словарь исключений</h2><p>Добавляйте только те слова, которые можно оставлять во всех разделах.</p>'+renderExceptions()+
+        '<details><summary>Встроенные исключения</summary><p>'+esc(CONFIG.brands.join(', '))+'</p></details>'+renderBackup();
+      body+='<details '+(pickText?'open':'')+'><summary>Для разработчика</summary>';
+    body += `<h4>Инструменты</h4><button class="fwc-btn gray" data-act="pick">Узнать класс блока (клик по странице)</button>`;
 
     if (pickText) body += `<textarea readonly>${esc(pickText)}</textarea>`;
 
-    body += renderBackup();
-
-    const keepScroll = panel.scrollTop;
-
-    panel.innerHTML =
-      `<header data-act="collapse"><b>Miele Check</b><span>${collapsed ? '▲' : '▼'}</span></header>` +
-      `<div id="fwc-body" style="display:${collapsed ? 'none' : 'block'}">${body}</div>`;
-
-    panel.scrollTop = keepScroll;
+      body+='</details>';
+    }
+    frame(body,reset);
   }
-
+  panel.addEventListener('input',e=>{
+    if(e.target.matches('[data-search],[data-foreign]')){
+      if(e.target.matches('[data-search]')) tags.search=e.target.value;
+      else tags.foreign=e.target.checked;
+      panel.querySelector('#tagrows').innerHTML=tagRows();
+      panel.querySelector('main').scrollTop=0;
+    }
+  });
+  panel.addEventListener('click',e=>{
+    const el=e.target.closest('[data-tab],[data-tag],[data-act="refresh"]');
+    if(!el)return;
+    const d=el.dataset;
+    if(d.tab) switchTab(d.tab);
+    else if(d.act==='refresh') loadTags(tags.category,true);
+    else if(!bulk.running) {
+      tagSource=tags.cache.get(tags.category)[+d.tag];
+      bulk.catalog=tagSource.url;
+      bulk.progress='';
+      switchTab('catalog');
+    }
+  });
   panel.addEventListener('change', e => {
     if (e.target.classList && e.target.classList.contains('fwc-import')) {
       importProfile(e.target.files[0]);
@@ -1430,8 +1631,11 @@
 
     const d = e.target.dataset || {};
 
-    if (d.block) {
+    if('category' in d){
+      tags.category=e.target.value;tags.search='';tags.foreign=false;switchTab('tags');
+    } else if (d.block) {
       e.target.checked ? selected.add(d.block) : selected.delete(d.block);
+      panel.querySelector('[data-act="run"]').textContent='Проверить выбранное';
     } else if (d.bblock) {
       e.target.checked ? bulk.sel.add(d.bblock) : bulk.sel.delete(d.bblock);
     } else if ('bwhole' in d) {
@@ -1443,6 +1647,8 @@
       bulk.limit = Math.max(0, parseInt(e.target.value, 10) || 0);
     } else if ('bcatalog' in d) {
       bulk.catalog = e.target.value;
+      bulk.progress = '';
+      render();
     }
   });
 
@@ -1473,6 +1679,7 @@
       GM_setValue(STORE_SECTIONS, sectionsState);
       render();
     } else if (d.act === 'collapse') {
+      if(picking){picking=false;pickText='';document.body.classList.remove('fwc-picking')}
       collapsed = !collapsed;
       GM_setValue(STORE_COLLAPSED, collapsed);
       render();
@@ -1513,6 +1720,7 @@
       bulk.cancel = true;
       setProgress('Останавливаю…');
     } else if (d.act === 'bulk-hide') {
+      if(!confirm("Удалить сохранённый отчёт?")) return;
       bulk.report = null;
       saveReport();
       render();
@@ -1521,7 +1729,7 @@
     } else if (d.act === 'csv') {
       downloadCsv();
     } else if (d.act === 'back') {
-      if (bulk.report && bulk.report.sourceUrl) location.href = bulk.report.sourceUrl;
+      if (bulk.report?.sourceUrl) {GM_setValue('fwc_back',bulk.report.sourceUrl);location.href=bulk.report.sourceUrl;}
     } else if (d.act === 'rep-run') {
       if (bulk.report) run(blocksByIds(bulk.report.blocks.map(b => b.id)), 'Как в отчёте каталога');
     } else if (d.allow) {
@@ -1535,7 +1743,11 @@
       if (result) rerun();
       else render();
     } else if (d.goto && result) {
-      const hit = result.found.find(f => f.word === d.goto);
+      const hits=result.found.filter(f=>f.word.toLowerCase()===d.goto.toLowerCase());
+      result.next ||= new Map();
+      const n=result.next.get(d.goto)||0;
+      const hit=hits[n%hits.length];
+      result.next.set(d.goto,n+1);
       if (hit) hit.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   });
@@ -1561,6 +1773,7 @@
     render();
   }, true);
 
+  if(GM_getValue('fwc_back','')===location.href){GM_setValue('fwc_back','');tab='catalog';collapsed=false}
   const pend = GM_getValue(STORE_OPEN, null);
 
   if (
