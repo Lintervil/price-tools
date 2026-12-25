@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gorenje: расширенная проверка сравнения (v1.8.8)
 // @namespace    https://gorenje-ru.ru/
-// @version      1.9.1
+// @version      1.9.2
 // @description  Сверка Gorenje с официальным сайтом, включая поиск характеристик в текстах преимуществ. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @updateURL    https://lintervil.github.io/price-tools/scripts/gorenje-spec-checker.user.js
 // @downloadURL  https://lintervil.github.io/price-tools/scripts/gorenje-spec-checker.user.js
@@ -21,7 +21,7 @@
   "use strict";
 
   const ROW_SELECTOR = ".compare-table-block__row.js-compare-row, .characteristics__row";
-  const SCRIPT_VERSION = "1.9.1";
+  const SCRIPT_VERSION = "1.9.2";
   const PANEL_ID = "gcv-panel";
   const OFFICIAL_ORIGIN = "https://ru.gorenje.com";
   const STATUS_RANK = { ok: 0, warning: 1, error: 2 };
@@ -251,7 +251,7 @@
   function textOf(element) {
     if (!element) return "";
     const copy = element.cloneNode(true);
-    copy.querySelectorAll(".glossary-tooltip, .gcv-badge, .gcv-source, .gcv-cell-source").forEach((item) => item.remove());
+    copy.querySelectorAll(".glossary-tooltip, .gcv-badge, .gcv-source, .gcv-cell-source, .gcv-info-button").forEach((item) => item.remove());
     const ul = copy.querySelector('ul');
     if (ul) return Array.from(ul.querySelectorAll('li')).map(li => li.textContent.trim()).join(', ');
     return String(copy.innerText || copy.textContent || "").replace(/\s+/g, " ").trim();
@@ -2262,12 +2262,14 @@
     document.head.appendChild(style);
     panel = document.createElement("section");
     panel.id = PANEL_ID;
-    panel.innerHTML = `<div class="gcv-head"><span class="gcv-title">Расширенная проверка v1.9.1</span><button data-action="toggle">Показать</button></div> <div class="gcv-body"><button class="gcv-run" data-action="run">Проверить ещё раз</button><div class="gcv-output">Таблица загружается…</div></div>`;
+    panel.innerHTML = `<div class="gcv-head"><span class="gcv-title">Расширенная проверка v1.9.2</span><button type="button" data-action="toggle" aria-expanded="false">Показать</button></div> <div class="gcv-body"><button class="gcv-run" data-action="run">Проверить ещё раз</button><div class="gcv-output">Таблица загружается…</div></div>`;
     panel.classList.add("gcv-collapsed");
     panel.querySelector('[data-action="run"]').addEventListener("click", () => runChecks());
     panel.querySelector('[data-action="toggle"]').addEventListener("click", (event) => {
       panel.classList.toggle("gcv-collapsed");
-      event.currentTarget.textContent = panel.classList.contains("gcv-collapsed") ? "Показать" : "Скрыть";
+      const expanded = !panel.classList.contains("gcv-collapsed");
+      event.currentTarget.textContent = expanded ? "Свернуть" : "Показать";
+      event.currentTarget.setAttribute("aria-expanded", String(expanded));
     });
     document.body.appendChild(panel);
     return panel;
@@ -2301,36 +2303,101 @@
       output.appendChild(official);
     }
 
-    products.forEach((product,i)=>{
-      const section=document.createElement('section');
-      section.dataset.ptnModel=product.name||productLabel(products,i);
-      result.cellResults.forEach((r,cell)=>{
-        if(r.productIndex!==i)return;
-        const line=document.createElement('div'), label=document.createElement('div'),note=document.createElement('small');
-        line.className='ptn-gcell';
-        label.textContent=({ok:'✓ ',warning:'? ',error:'× '}[r.status]||'')+r.rowTitle;
-        note.textContent=[...r.messages].join(' · ');
-        label.append(note);line.append(label);line.ptnTarget=cell;section.append(line);
+    const represented = new Set();
+    const statuses = [
+      { key: "error", title: "Расхождения", icon: "×", open: true },
+      { key: "warning", title: "Требуют проверки", icon: "!", open: true },
+      { key: "ok", title: "Совпадения", icon: "✓", open: false },
+    ];
+    const make = (tag, cls, text) => {
+      const element = document.createElement(tag);
+      if (cls) element.className = cls;
+      if (text !== undefined) element.textContent = text;
+      return element;
+    };
+    function block(title, count, status, open) {
+      const group = make("details", "gcv-group gcv-group-" + status);
+      const head = make("summary", "gcv-group-title");
+      head.append(make("span", "", title), make("span", "gcv-group-count", String(count)));
+      group.append(head);
+      group.open = open;
+      return group;
+    }
+    function valueBox(title, value) {
+      const box = make("div", "gcv-value");
+      box.append(make("span", "gcv-value-label", title));
+      const text = value || "—";
+      if (text.length > 150) {
+        const long = make("details", "gcv-long-value");
+        long.append(make("summary", "", text.slice(0, 145).trimEnd() + "…"), make("div", "gcv-value-text", text));
+        box.append(long);
+      } else {
+        box.append(make("div", "gcv-value-text", text));
+      }
+      return box;
+    }
+    function resultLine(cell, result, status) {
+      const line = make("div", "ptn-gcell gcv-result-" + status.key);
+      const content = make("div", "gcv-result-content");
+      const title = make("strong", "gcv-result-title", status.icon + " " + result.rowTitle);
+      const values = make("div", "gcv-values");
+      const official = (result.details || []).filter(d => d.source);
+      const sourceValues = [...new Set(official.map(d => d.value).filter(Boolean))];
+      values.append(valueBox("У нас", textOf(cell) || "пусто"),
+        valueBox("Официальный источник", sourceValues.join("\n") || "Нет подтверждённых данных"));
+      content.append(title, values);
+      const messages = [...result.messages];
+      messages.forEach(message => represented.add(message));
+      if (messages.length) {
+        const details = make("details", "gcv-row-details");
+        details.append(make("summary", "", "Подробнее"));
+        messages.forEach(message => details.append(make("div", "", message)));
+        content.append(details);
+      }
+      line.append(content);
+      line.ptnTarget = cell;
+      line.dataset.ptnField = result.rowTitle;
+      return line;
+    }
+    products.forEach((product, i) => {
+      const section = make("section", "gcv-model");
+      section.dataset.ptnModel = product.name || productLabel(products, i);
+      const records = [...result.cellResults].filter(([, item]) => item.productIndex === i);
+      const note = make("div", "gcv-model-counts");
+      statuses.forEach(status => {
+        const count = records.filter(([, item]) => item.status === status.key).length;
+        note.append(make("span", "gcv-count-" + status.key, status.title + ": " + count));
       });
-      if(!section.children.length)section.textContent='Нет отдельных замечаний по модели';
+      section.append(note);
+      statuses.forEach(status => {
+        const entries = records.filter(([, item]) => item.status === status.key);
+        if (!entries.length) return;
+        const group = block(status.title, entries.length, status.key, status.open);
+        entries.forEach(([cell, item]) => group.append(resultLine(cell, item, status)));
+        section.append(group);
+      });
+      if (!records.length) section.append(make("p", "gcv-note", "Нет отдельных результатов по модели."));
       output.append(section);
     });
-    const findings = [...new Set(result.findings)];
-    if (!findings.length) {
-      const ok = document.createElement("p");
-      ok.textContent = "✅ Ошибок по доступным правилам не найдено.";
-      output.appendChild(ok);
-      return;
-    }
-
-    const list = document.createElement("ul");
-    list.className = "gcv-list"; list.dataset.ptnEnd="";
-    findings.forEach((message) => {
-      const item = document.createElement("li");
-      item.textContent = message;
-      list.appendChild(item);
+    const findings = [...new Set(result.findings)].filter(message => !represented.has(message));
+    const extra = [
+      { title: "Только на официальном сайте", status: "extra", items: findings.filter(message => message.includes("ОФИЦИАЛЬНАЯ ФУНКЦИЯ:")) },
+      { title: "Дополнительные замечания", status: "warning", items: findings.filter(message => !message.includes("ОФИЦИАЛЬНАЯ ФУНКЦИЯ:")) },
+    ];
+    extra.forEach(({title, status, items}) => {
+      if (!items.length) return;
+      const group = block(title, items.length, status, true);
+      group.dataset.ptnEnd = "";
+      const list = make("ul", "gcv-list");
+      items.forEach(message => list.append(make("li", "", message)));
+      group.append(list);
+      output.append(group);
     });
-    output.appendChild(list);
+    if (!result.findings.length && !errors && !warnings) {
+      const ok = make("p", "gcv-note", "✓ Ошибок по доступным правилам не найдено.");
+      ok.dataset.ptnEnd = "";
+      output.append(ok);
+    }
   }
 
   async function waitForStableTable() {
@@ -2468,6 +2535,40 @@
 #gcv-panel[data-ptn] .ptn-line .ptn-btn:last-child{margin-left:auto}
 #gcv-panel[data-ptn] .ptn-fold:hover{border-color:#007779!important}
 #gcv-panel[data-ptn] .ptn-scroll[class*="ptn-scroll"] table{font-variant-numeric:tabular-nums}
+#gcv-panel[data-ptn] .gcv-head button[data-action=toggle]{background:#006c70!important;color:#fff!important;border:1px solid #8cc9c9!important;border-radius:8px!important;font:600 13px/1.35 system-ui!important;padding:8px 14px!important;text-transform:none!important;letter-spacing:normal!important}
+#gcv-panel[data-ptn] .gcv-head button[data-action=toggle]:hover{background:#005054!important;color:#fff!important}
+#gcv-panel[data-ptn] .gcv-head button[data-action=toggle]:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#gcv-panel[data-ptn] .gcv-model-counts{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+#gcv-panel[data-ptn] .gcv-model-counts span{font:600 12px/1.35 system-ui;padding:5px 8px;border-radius:6px}
+#gcv-panel[data-ptn] .gcv-count-error{background:#fce7e7;color:#9e2525}
+#gcv-panel[data-ptn] .gcv-count-warning{background:#fff1d2;color:#81510c}
+#gcv-panel[data-ptn] .gcv-count-ok{background:#e5f4e9;color:#216b39}
+#gcv-panel[data-ptn] .gcv-group{margin:8px 0 12px;border:1px solid #cbd6db;border-radius:10px;overflow:hidden;background:#fff}
+#gcv-panel[data-ptn] .gcv-group-title{cursor:pointer;display:flex;align-items:center;gap:8px;padding:12px;background:#eff5f5;color:#224648;font:700 14px/1.4 system-ui;list-style:none}
+#gcv-panel[data-ptn] .gcv-group-title::-webkit-details-marker{display:none}
+#gcv-panel[data-ptn] .gcv-group-title:before{content:'+';font-size:18px;line-height:1}
+#gcv-panel[data-ptn] .gcv-group[open]>.gcv-group-title:before{content:'−'}
+#gcv-panel[data-ptn] .gcv-group-error>.gcv-group-title{background:#fce7e7;color:#9e2525}
+#gcv-panel[data-ptn] .gcv-group-warning>.gcv-group-title{background:#fff1d2;color:#81510c}
+#gcv-panel[data-ptn] .gcv-group-ok>.gcv-group-title{background:#e5f4e9;color:#216b39}
+#gcv-panel[data-ptn] .gcv-group-count{margin-left:auto;background:#fff9;border-radius:6px;padding:3px 8px;font-size:12px}
+#gcv-panel[data-ptn] .ptn-gcell{align-items:flex-start!important;padding:12px!important;border-bottom:1px solid #e1e9ed!important}
+#gcv-panel[data-ptn] .gcv-group .ptn-gcell:last-child{border-bottom:0!important}
+#gcv-panel[data-ptn] .gcv-result-content{flex:1;min-width:0}
+#gcv-panel[data-ptn] .gcv-result-title{display:block;color:#17212b;font-size:14px;line-height:1.4;margin-bottom:8px;overflow-wrap:anywhere}
+#gcv-panel[data-ptn] .gcv-result-error .gcv-result-title{color:#9e2525}
+#gcv-panel[data-ptn] .gcv-result-warning .gcv-result-title{color:#81510c}
+#gcv-panel[data-ptn] .gcv-result-ok .gcv-result-title{color:#216b39}
+#gcv-panel[data-ptn] .gcv-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#gcv-panel[data-ptn] .gcv-value{min-width:0;background:#f4f7f8;border-radius:6px;padding:8px 10px;overflow-wrap:anywhere}
+#gcv-panel[data-ptn] .gcv-value-label{display:block;color:#526168;font-size:11px;font-weight:600;margin-bottom:3px}
+#gcv-panel[data-ptn] .gcv-value-text{color:#17212b;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+#gcv-panel[data-ptn] .gcv-long-value summary,#gcv-panel[data-ptn] .gcv-row-details summary{cursor:pointer;color:#006c70;font-size:12px;line-height:1.4}
+#gcv-panel[data-ptn] .gcv-row-details{margin-top:7px;color:#526168;font-size:12px;overflow-wrap:anywhere}
+#gcv-panel[data-ptn] .gcv-row-details div{margin-top:4px}
+#gcv-panel[data-ptn] .gcv-group .gcv-list{margin:0;padding:12px 12px 12px 28px}
+@media(max-width:540px){#gcv-panel[data-ptn] .ptn-gcell{flex-wrap:wrap}#gcv-panel[data-ptn] .gcv-result-content{flex-basis:100%}#gcv-panel[data-ptn] .gcv-values{grid-template-columns:1fr}}
+
 `);
    (tv?scope:document.head).append(css);
    body.classList.add('ptn-scroll');
@@ -2601,7 +2702,7 @@
          });
          tab.title=group.name;links.append(tab);group.tab=tab;
          fold(group,!!folded.get(group.key));
-         group.nodes.forEach(n=>{decorate(n,i);all(n,".ptn-gcell").forEach(c=>attach(c,c.ptnTarget,label(c))) });
+         group.nodes.forEach(n=>{decorate(n,i);all(n,".ptn-gcell").forEach(c=>attach(c,c.ptnTarget,c.dataset.ptnField||label(c))) });
        });
        if(!groups.length||ms)decorate(body,active);
        links.hidden=!groups.length;
@@ -2631,4 +2732,4 @@
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Gorenje", "id": "gcv", "accent": "#007779", "ink": "#003c41", "light": true, "legacy": false, "version": "1.9.1", "file": "gorenje-spec-checker.user.js"});
+})({"brand": "Gorenje", "id": "gcv", "accent": "#007779", "ink": "#003c41", "light": true, "legacy": false, "version": "1.9.2", "file": "gorenje-spec-checker.user.js"});
