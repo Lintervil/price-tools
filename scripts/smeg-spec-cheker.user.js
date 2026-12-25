@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Smeg: сверка характеристик (sm-rus ↔ smeg.com/ru + smeg-store)
 // @namespace    sm.rus.spec-checker
-// @version      1.3.2
+// @version      1.4.9
 // @description  Сверяет характеристики sm-rus.ru с официальными smeg.com/ru и smeg-store.ru. Подсветка расхождений на странице, попап с вердиктом, чипы «где найдено», CSV-отчёт, поддержка /compare/ и комплектов. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @match        https://sm-rus.ru/*
@@ -20,7 +20,7 @@
 (function () {
 'use strict';
 
-const VER = '1.3.2';
+const VER = '1.4.9';
 const FETCH_MS = 22000, OVERALL_MS = 60000, CACHE_TTL = 24 * 3600 * 1000;
 
 const SOURCES = [
@@ -127,16 +127,52 @@ function parseOurCard(doc) {
 }
 
 /* ============================ ПАРСИНГ ОФИЦИАЛЬНЫХ ============================ */
+function putOfficial(specs, sections, name, value, group='') {
+  name=clean(name).replace(/:$/,''); value=clean(value);
+  if(!name||!value)return;
+  let key=name;
+  if(Object.prototype.hasOwnProperty.call(specs,key)){
+    if(specs[key]===value && sections[key]===group)return;
+    if(!group)return;
+    key=name+' — '+group;
+    if(Object.prototype.hasOwnProperty.call(specs,key))return;
+  }
+  specs[key]=value;
+  sections[key]=group;
+}
+function iconEvidence(img, group='') {
+  const alt=clean(img.getAttribute('alt')||img.getAttribute('data-original-title')||img.getAttribute('title'));
+  const src=img.getAttribute('src')||img.getAttribute('data-src')||'';
+  const code=(src.split('?')[0].split('/').pop()||'').replace(/\.[^.]+$/,'').replace(/_(?:web|\d+dpi)$/i,'').toUpperCase();
+  const heading=alt.split(':')[0].trim();
+  return {name:heading&&heading.length<=85?heading:'',code,group};
+}
+function productFormText(doc,url) {
+  const values=[];
+  const keep=x=>{x=clean(x);if(x&&x.length<=600&&!values.includes(x))values.push(x);};
+  const model=String(url||'').split(/[?#]/)[0].replace(/\/$/,'').split('/').pop()?.toUpperCase()||'';
+  const hasModel=x=>model&&String(x||'').toUpperCase().split(/[^A-Z0-9]+/).includes(model);
+  for(const md of doc.querySelectorAll('meta[property="og:description"],meta[name="description"],meta[property="og:title"]')){
+    const value=md.getAttribute('content');
+    if(hasModel(value))keep(value);
+  }
+  for(const el of doc.querySelectorAll('[itemtype$="/Product"] [itemprop="description"]')){
+    const scope=el.closest('[itemtype$="/Product"]');
+    const sku=scope?.querySelector('[itemprop="sku"],[itemprop="model"],[itemprop="name"]');
+    if(hasModel(sku?.getAttribute('content')||sku?.textContent))keep(el.getAttribute('content')||txt(el));
+  }
+  return values;
+}
 function parseSmegCom(html, url) {
   const doc = domOf(html);
   const root = doc.querySelector('#productFeatures') || doc.body;
-  const specs = {};
+  const specs = {}, sections = {}, icons = [];
   root.querySelectorAll('script,style').forEach(n => n.remove());
+  const groupOf = el => clean(el.closest('.product-detail')?.querySelector('.product-detail__title')?.textContent);
   root.querySelectorAll('.detail').forEach(d => {
     const l = d.querySelector('.detail__label'), v = d.querySelector('.detail__txt');
     if (!l || !v) return;
-    const n = clean(l.textContent).replace(/:$/, ''), val = clean(txt(v));
-    if (n && val && !(n in specs)) specs[n] = val;
+    putOfficial(specs,sections,l.textContent,txt(v),groupOf(d));
   });
   root.querySelectorAll('.product-subdetail').forEach(sd => {
     const st = sd.querySelector('.product-detail__subtitle');
@@ -145,32 +181,39 @@ function parseSmegCom(html, url) {
       const icon=li.querySelector('img');
       return txt(li) || clean(icon?.title || icon?.alt).split(':')[0];
     }).filter(Boolean);
-    if (items.length) specs[sub] = [specs[sub],...items].filter(Boolean).join('; ');
+    if(items.length) {
+      if(specs[sub] && sections[sub]===groupOf(sd)) specs[sub]=[specs[sub],...items].filter(Boolean).join('; ');
+      else putOfficial(specs,sections,sub,items.join('; '),groupOf(sd));
+    }
   });
+  root.querySelectorAll('.product-detail .detail_icons img[alt]').forEach(img=>icons.push(iconEvidence(img,groupOf(img))));
   const h1 = doc.querySelector('h1');
   if (!Object.keys(specs).length) return null;
-  return { source: 'smeg', name: 'smeg.com/ru', url, title: clean(txt(h1)) || clean(doc.title), specs };
+  return { source: 'smeg', name: 'smeg.com/ru', url, title: clean(txt(h1)) || clean(doc.title), formText: productFormText(doc,url), specs, sections, icons };
 }
 function parseSmegStore(html, url) {
   const doc = domOf(html);
-  const specs = {};
-  doc.querySelectorAll('script,style').forEach(n => n.remove());
+  const specs = {}, sections = {}, icons = [];
   doc.querySelectorAll('tr.s-feature-column').forEach(tr => {
     const n = tr.querySelector('td.name .s-label span') || tr.querySelector('td.name');
     const v = tr.querySelector('td.value');
     if (!n || !v) return;
-    const nm = clean(n.textContent).replace(/:$/, ''), val = clean(v.textContent);
-    if (nm && val && !(nm in specs)) specs[nm] = val;
+    const group=clean(tr.closest('.s-features-table--box-table')?.querySelector('.s-divider')?.textContent);
+    putOfficial(specs,sections,n.textContent,v.textContent,group);
   });
   doc.querySelectorAll('tr.Product__features-item').forEach(tr => {
     const n = tr.querySelector('.Product__features-title'), v = tr.querySelector('.Product__features-value');
     if (!n || !v) return;
-    const nm = clean(n.textContent).replace(/:$/, ''), val = clean(v.textContent);
-    if (nm && val && !(nm in specs)) specs[nm] = val;
+    putOfficial(specs,sections,n.textContent,v.textContent,'Дополнительная информация');
+  });
+  doc.querySelectorAll('.featImgBox--Item img[alt]').forEach(img=>{
+    const item=iconEvidence(img);
+    const heading=clean(img.closest('.featImgBox--Item')?.querySelector('.featImgBox--Title')?.textContent);
+    icons.push({...item,name:heading||item.name});
   });
   const h1 = doc.querySelector('h1');
   if (!Object.keys(specs).length) return null;
-  return { source: 'store', name: 'smeg-store.ru', url, title: clean(txt(h1)) || clean(doc.title), specs };
+  return { source: 'store', name: 'smeg-store.ru', url, title: clean(txt(h1)) || clean(doc.title), formText: productFormText(doc,url), specs, sections, icons };
 }
 const PARSERS = { smeg: parseSmegCom, store: parseSmegStore };
 
@@ -355,7 +398,7 @@ function compareField(ourName, ourVal, offVal) {
   return { status: 'diff', explain: 'у нас «' + a + '», оф. «' + b + '»' };
 }
 // Сопоставление выполняется независимо для каждой карточки источника.
-const fieldKey = s => normName(s).replace(/\s*(?:,|\()\s*(?:к?вт|см|мм|кг|гц|°[сc]|в|а|л)\)?$/,'').trim();
+const fieldKey = s => normName(s).replace(/[“”„]/g,'').replace(/\s*(?:,|\()\s*(?:к?вт(?:\s*\/\s*(?:год|цикл|ч))?|л(?:\s*\/\s*цикл)?|кг(?:\/сут(?:ки)?)?|см|мм|гц|дб(?:\s*\([аa]\))?|°[сc]|в|а|ч|мин\.?|мес\.?|шт\.?)\)?$/i,'').trim();
 const mappings = {
   'материал панели конфорок':['тип стекла','материал панели конфорок','материал','материал корпуса'],
   'элементы управления':['тип управления','управление'],
@@ -414,7 +457,7 @@ function position(s) {
 function matchOne(name,value,rec,used) {
   const key=fieldKey(name), local=normName(value), specs=rec.specs;
   const keys=Object.keys(specs);
-  const find=(...names)=>names.map(n=>keys.find(k=>fieldKey(k)===n)).find(Boolean);
+  const find=(...names)=>names.map(n=>keys.find(k=>fieldKey(k)===fieldKey(n))).find(Boolean);
   const val=k=>specs[k]||'';
   const row=(fields,off,r)=>{
     fields=fields.filter(Boolean);
@@ -422,6 +465,1106 @@ function matchOne(name,value,rec,used) {
     return {name,ours:value,off,offSrc:rec.name,...r,explain:[fields.join(' + '),r.explain].filter(Boolean).join(' · ')};
   };
   const yesMatch=ok=>equal(isNo(value)?!ok:ok);
+
+  // Узкие смысловые правила. Сначала ищем подходящее поле/группу, затем
+  // сравниваем значение. Вне тематического контекста совпадение числа/слова
+  // не является доказательством.
+  const normFeature=x=>normName(x).replace(/[“”„]/g,'').replace(/^(?:функция|режим|опция)\s+/,'').replace(/[-–—]/g,' ').replace(/\s+/g,' ').trim();
+  const matchFeature=(a,b)=>normFeature(a)===normFeature(b);
+  const candidatesOf=(...names)=>[...new Set(names.map(n=>find(n)).filter(Boolean))];
+  const groupedKey=(group,...names)=>{
+    const escaped=names.map(fieldKey);
+    const matches=keys.filter(k=>escaped.includes(fieldKey(k.split(' — ')[0])));
+    return matches.find(k=>group.test(rec.sections?.[k]||''))||matches.find(k=>!rec.sections?.[k]);
+  };
+  const displayFields=keys.filter(k=>/^функции на дисплее$|^функции дисплея$/i.test(fieldKey(k)));
+  const featureGroups=keys.filter(k=>/^(?:функции приготовления|другие функции|другие опции|режимы приготовления|функции очистки|функции на дисплее|функции дисплея|программы|дополнительные опции|дополнительные функции)$/i.test(fieldKey(k)));
+  const listed=(names,groups=featureGroups)=>groups.flatMap(k=>splitFeatures(val(k)).filter(v=>names.some(n=>matchFeature(n,v))).map(v=>({k,v})));
+  const iconFor=(codes,names=[]) => (rec.icons||[]).find(i=>codes.includes(i.code)||names.some(n=>matchFeature(n,i.name)));
+  const iconRow=(icon)=>row(['Пиктограмма: '+(icon.name||icon.code)],icon.name||icon.code,yesMatch(true));
+  const present=(fields,description='')=>{
+    fields=fields.filter(Boolean);
+    if(!fields.length)return null;
+    const positive=fields.some(k=>!isNo(val(k))&&clean(val(k))!==''&&clean(val(k))!=='0');
+    const negative=fields.some(k=>isNo(val(k))||clean(val(k))==='0');
+    return row(fields,fields.map(k=>k+' — '+val(k)).join('; '),
+      positive&&negative?result('partial','Источники внутри карточки противоречат друг другу'):yesMatch(positive));
+  };
+  const directNumeric=(k,unit='')=>k ? row([k],val(k),numeric(nums(value),nums(val(k)),unit)) : null;
+  const cat=normName(val(find('семейство продуктов'))+' '+rec.title);
+  const fridge=/холодильник|морозильник|refrigerator|freezer/.test(cat)||!!find('сумма объемов морозильников','тип компрессора','тип охлаждения');
+  const dish=/посудомоеч|dishwasher/.test(cat)||!!find('температура мойки','количество комплектов посуды','загрузка, комплектов');
+  // Варочные центры: различаем источник нагрева, тип поверхности и тип духовки.
+  // В таблице SMEG две строки с одним названием "Тип варочной панели":
+  // технология (индукция/газ) и источник энергии (электричество/газ).
+  const baseKey=k=>fieldKey(k.split(' — ')[0]);
+  const allFields=(...labels)=>keys.filter(k=>labels.map(fieldKey).includes(baseKey(k)));
+  const hood=/вытяжка|cooker hood|range hood|\bhood\b/.test(cat)||!!find('тип вытяжки');
+  if(hood){
+    const uncertain=msg=>({...result('partial',msg),unconfirmed:true});
+    const group=k=>rec.sections?.[k]||k.split(' — ')[1]||'';
+    const model=String(rec.url||'').split(/[?#]/)[0].replace(/\/$/,'').split('/').pop()?.toUpperCase()||'';
+    // Только проверенные монтажные чертежи (максимум, язык PDF, минимум, глубина).
+    const drawings={
+      KBT600XE:[1080,'en-ZW'],KBT700XE:[1080,'en-ZW'],KBT900XE:[1080,'en-ZW'],KBT1200XE:[1080,'en-ZW'],
+      KBT600VE:[1075,'en-ZW',null,470],KBT900VE:[1075,'en-GB',null,470],
+      KIV90XE:[1080,'en-GB',870]
+    };
+    const d=drawings[model];
+    const drawingUrl=d?'https://pi-exchange.smeg.it/catalog/'+model+'/'+d[1]+'#page=3':'';
+    const speed=t=>{
+      const n=normName(t);
+      if(/интенсивн|турбо|\bboost\b/.test(n))return 99;
+      const d=n.match(/(?:^|\s)([1-9])\s*(?:[-–—]\s*(?:я|й|ая|ой|го|ую))?\s*скорост(?:ь|и)|\bspeed\s*([1-9])\b/);
+      if(d)return +(d[1]||d[2]);
+      const words=['перв','втор','треть','четверт','пят'];
+      const i=words.findIndex(w=>new RegExp(w+'\\S*\\s+скорост').test(n));
+      return i<0?0:i+1;
+    };
+    const fieldSpeed=k=>speed(group(k))||speed(baseKey(k));
+    const ownKey=key.replace(/\s*(?:,|\()\s*(?:м[³ᶟ3]|m[³ᶟ3])\s*\/\s*(?:ч|h)\)?$/i,'').trim();
+    const namedSpeed=speed(ownKey);
+    const stepLabel=n=>n===99?'Интенсивный режим':n+'-я скорость';
+    const bySpeed=(fs,n)=>fs.find(k=>fieldSpeed(k)===n);
+    const measured=(k,unit,why='',extra=[])=>{
+      const r=numeric(nums(value),nums(val(k)),unit);
+      return row([k,...extra],val(k),{...r,explain:[why,r.explain].filter(Boolean).join(' · ')});
+    };
+    if(key==='освещение'||key==='тип освещения'){
+      const k=find('тип подсветки','тип освещения','тип ламп подсветки');
+      if(!k)return null;
+      const lamp=x=>/светодиод|\bled\b/.test(normName(x))?'led':/галоген/.test(normName(x))?'halogen':/накаливан/.test(normName(x))?'incandescent':'';
+      const a=lamp(value),b=lamp(val(k));
+      return row([k],val(k),a&&b?equal(a===b,'Тип освещения'):compareField(name,value,val(k)));
+    }
+    if(/^(?:максимальный )?уровень шума(?:\b|$|\s)/.test(ownKey)){
+      // В IEC один и тот же заголовок повторяется в каждой секции скорости.
+      const fields=keys.filter(k=>/^уровень шума(?:\s|$|\()/.test(baseKey(k))&&nums(val(k)).length===1);
+      const n=namedSpeed||1;
+      if(/^максимальный уровень шума/.test(ownKey)&&!namedSpeed){
+        const max=find('максимальный уровень шума');
+        if(max)return measured(max,'дБ','Максимальный уровень шума');
+        return null;
+      }
+      const k=bySpeed(fields,n);
+      if(k)return measured(k,'дБ',stepLabel(n));
+      // Декларируемый минимум/максимум — резерв, только если нет IEC данной скорости.
+      const fallback=n===1?find('акустическое давление на минимальной скорости','уровень шума на минимальной скорости'):n===99?find('акустическое давление при интенсивном режиме'):null;
+      if(fallback)return measured(fallback,'дБ',stepLabel(n)+' (энергетическая маркировка; IEC по скорости не указан)');
+      return null;
+    }
+    if(/^(?:максимальная )?производительность(?:\s|$|\()/.test(ownKey)){
+      const rates=keys.filter(k=>/^(?:максимальная )?производительность(?:\s|$|\()/.test(baseKey(k))&&fieldSpeed(k)&&nums(val(k)).length===1&&!/^производительность (?:в|при) интенсивном режиме$/.test(baseKey(k)));
+      const regular=rates.filter(k=>fieldSpeed(k)!==99).sort((a,b)=>fieldSpeed(b)-fieldSpeed(a));
+      const boost=bySpeed(rates,99);
+      const qb=allFields('производительность в интенсивном режиме','производительность при интенсивном режиме').find(k=>num1(val(k))>0);
+      const qm=allFields('производительность на максимальной скорости').find(k=>num1(val(k))>0);
+      const free=keys.find(k=>baseKey(k)==='максимальная производительность'&&!fieldSpeed(k)&&num1(val(k))>0);
+      const explicitFree=/свободн.*(?:выход|отвод)|free outlet/.test(ownKey);
+      if(explicitFree)return free?measured(free,'м³/ч','Свободный выход воздуха'):null;
+      if(namedSpeed){
+        const k=bySpeed(rates,namedSpeed);
+        if(k)return measured(k,'м³/ч',stepLabel(namedSpeed));
+        if(namedSpeed===99&&qb)return measured(qb,'м³/ч','Интенсивный режим (энергетическая маркировка)');
+        return null;
+      }
+      const maxRegular=/на максимальной скорости/.test(ownKey);
+      const minRegular=/на минимальной скорости/.test(ownKey);
+      const iecOnly=/\biec\b/i.test(ownKey);
+      if(minRegular){
+        const k=bySpeed(rates,1)||find('производительность на минимальной скорости');
+        return k?measured(k,'м³/ч','1-я скорость'):null;
+      }
+      // Общая максимальная производительность = Qboost при наличии boost,
+      // иначе Qmax. Не путаем с free outlet и скоростью 1.
+      const useBoost=!maxRegular&&(qb||boost);
+      const declared=useBoost?qb:qm;
+      const iec=useBoost?boost:regular[0];
+      const k=iecOnly?(iec||declared):(declared||iec);
+      if(k){
+        const count=find('количество скоростей');
+        const intensity=find('интенсивный режим','интенсивная скорость');
+        const missingBoost=!maxRegular&&!useBoost&&intensity&&isYes(val(intensity));
+        const incomplete=!declared&&iec&&fieldSpeed(iec)!==99&&(count?num1(val(count))>fieldSpeed(iec):fieldSpeed(iec)===1);
+        if(missingBoost||incomplete)return row([k],val(k),uncertain(missingBoost?'Указан максимум обычного режима, производительность интенсивного не подтверждена':'Найдена только первая скорость, общий максимум не подтверждён'));
+        const why=useBoost?'Интенсивный режим':declared?'Максимальная обычная скорость':stepLabel(fieldSpeed(k));
+        const alt=declared&&iec&&declared!==iec&&num1(val(declared))!==num1(val(iec))? (k===declared?iec:declared):null;
+        const note=alt?' · '+(k===declared?'IEC ('+stepLabel(fieldSpeed(iec))+')':'Энергетическая маркировка')+': '+val(alt):'';
+        return measured(k,'м³/ч',why+(k===declared?' (энергетическая маркировка)':' (данные скорости)')+note,alt?[alt]:[]);
+      }
+      if(free)return row([free],val(free),uncertain('Указана производительность свободного выхода; нормированный максимум по скоростям не найден'));
+      return null;
+    }
+    // Не используем номинальную мощность из секций отдельных скоростей
+    // для поля мощности подключения прибора.
+    if(key==='мощность подключения'||key==='мощность подключения к электричеству'){
+      const k=allFields('мощность подключения','номинальная мощность','присоединительная мощность').find(k=>!fieldSpeed(k)&&(/электрич.*подключен|электроподключен/i.test(group(k))||baseKey(k)!=='номинальная мощность'));
+      if(k){
+        const a=powerUnit(name)||powerUnit(value),b=powerUnit(k)||powerUnit(val(k))||(rec.source==='store'?'вт':'');
+        if(a&&b)return row([k],val(k),numeric(nums(value).map(n=>scale(n,a)),nums(val(k)).map(n=>scale(n,b)),'Вт'));
+      }
+      return null;
+    }
+    // У стеклянных KBT600VE/KBT900VE полный выступ стекла 470 мм на чертеже,
+    // даже если логистическая таблица указывает 450 мм.
+    if(key==='глубина'&&d?.[3]){
+      const u=lengthUnit(value)||lengthUnit(name);
+      const n=nums(value);
+      if(u&&n.length===1){
+        const localMm=scale(n[0],u);
+        const k=allFields('глубина изделия','глубина продукта','глубина').find(k=>!/упаков|ниша/i.test(group(k)));
+        if(localMm===d[3])return row(['Монтажная схема '+model,k],d[3]+' мм',result('ok','Полная глубина по чертежу; в логистике может быть 450 мм · '+drawingUrl));
+      }
+    }
+    if(key==='высота'||/^(?:максимальная|минимальная) высота(?: вытяжки| с коробом)?$/.test(key)||key==='высота с коробом'){
+      const all=keys.find(k=>/^(размеры|габариты)( изделия| продукта)?( \([вшгхx× ]+\))?$/.test(baseKey(k))&&nums(val(k)).length===3);
+      const body=allFields('высота изделия','высота продукта','высота').find(k=>!fieldSpeed(k)&&!/упаков|ниша/i.test(group(k)));
+      const bkey=body||all;
+      const bu=bkey&&(lengthUnit(val(bkey))||lengthUnit(bkey)||(rec.source==='store'?'мм':''));
+      const bn=body?num1(val(body)):all?nums(val(all))[(normName(all).match(/([вшг])\s*[xх×]\s*([вшг])\s*[xх×]\s*([вшг])/)?.slice(1).join('')||'вшг').indexOf('в')]:null;
+      const bmm=bu&&bn!=null?scale(bn,bu):null;
+      const au=lengthUnit(value)||lengthUnit(name);
+      const amm=au&&nums(value).length===1?scale(num1(value),au):null;
+      const max=allFields('максимальная высота','максимальная высота вытяжки','максимальная высота с коробом','высота с коробом','высота с воздуховодом','высота вытяжки с коробом').find(k=>!fieldSpeed(k));
+      const min=allFields('минимальная высота','минимальная высота вытяжки','минимальная высота с коробом').find(k=>!fieldSpeed(k));
+      const explicitMin=/^минимальная/.test(key), explicitMax=/^максимальная|с коробом/.test(key);
+      const heightRow=(k,v,why,mm,extra=[])=>row([k,...extra],v,amm==null?uncertain('Единицы/значение высоты не уточнены'): {...numeric([amm],[mm],'мм'),explain:why+' · '+amm+' и '+mm+' мм'});
+      const chosen=explicitMin?min:max;
+      if(chosen){
+        const u=lengthUnit(val(chosen))||lengthUnit(chosen)||(rec.source==='store'?'мм':'');
+        if(u&&nums(val(chosen)).length===1)return heightRow(chosen,val(chosen),'Полная высота вытяжки',scale(num1(val(chosen)),u));
+      }
+      // Монтажный габарит не равен высоте корпуса из логистической таблицы.
+      if(d&&amm!=null&&(!explicitMin||d[2])){
+        const target=explicitMin?d[2]:d[0];
+        const src=drawingUrl;
+        const note='По монтажной схеме '+(explicitMin?'минимальная':'максимальная')+' высота с коробом '+target+' мм'+(bmm!=null?'; в таблице '+bmm+' мм':'')+' · '+src;
+        // Оба строго документированных габарита допустимы только для поля
+        // без уточнения, при этом поясняем, какая именно высота приведена.
+        if(!explicitMax&&!explicitMin&&bmm===amm)return heightRow(bkey,bmm+' мм','Высота по таблице; максимальная с коробом '+d[0]+' мм · '+src,bmm);
+        return heightRow('Монтажная схема '+model,target+' мм',note,target,bkey?[bkey]:[]);
+      }
+      if(explicitMin||explicitMax)return bkey?row([bkey],val(bkey),uncertain('Полная/предельная высота с коробом отдельно не указана; требуется монтажная схема')):null;
+      // Для настенной/островной модели с коробом расхождение "высота"
+      // vs логистика не означает автоматически ошибку карточки.
+      const type=normName(val(find('тип вытяжки'))+' '+val(find('дизайн')));
+      if(bmm!=null&&amm!=null&&amm>bmm&&/настенн|островн|t-образ|т-образ|камин|купольн|decorative|island/.test(type)&&!/встраива|выдвижн|телескопическ.*встроен/.test(type))
+        return row([bkey],bmm+' мм',uncertain('Указана высота продукта; полная высота с коробом не подтверждена. Проверить монтажную схему.'));
+      // Для встроенной вытяжки без короба сохраняется обычное сравнение размеров.
+    }
+  }
+  const cooker=/варочн.*центр|cooker|range cooker/.test(cat)||!!find('конфигурация плиты','количество духовок','тип основной духовки');
+  const oven=cooker||/духов|oven/.test(cat);
+  const hobList=/^(?:дополнительные )?(?:функции|опции|функции и опции) (?:(?:индукционной|электрической|стеклокерамической|газовой) )?варочной (?:панели|поверхности)$/.test(key);
+  if(hobList){
+    // Каждый пункт списка — отдельная заявленная возможность. Поиск сначала по
+    // названию (включая настоящее официальное написание), затем по проверенным
+    // синонимам и только затем по списку функций самой варочной панели.
+    const normalize=x=>normFeature(x).replace(/^(?:функция|опция|режим)\s+/,'').replace(/^(?:автоматические)\s+/,'автоматическое ').trim();
+    const groups=[
+      ['автоматическое отключение при перегреве','защита от перегрева','автоотключение при перегреве'],
+      ['автоматическое распознавание посуды','автоматическое определение посуды','автоматическое определение наличия посуды','автоматическое определение диаметра посуды','автоматические определение диаметра посуды','распознавание посуды','определение диаметра посуды'],
+      ['акустический сигнал окончания приготовления','акустический сигнал в конце приготовления','звуковой сигнал окончания приготовления','звуковой сигнал в конце приготовления'],
+      ['индикация выбранной зоны','индикация выбранной конфорки','индикация активной зоны'],
+      ['индикация остаточного тепла','индикатор остаточного тепла','индикаторы остаточного тепла'],
+      ['индикация минимального диаметра посуды','индикатор минимального диаметра посуды'],
+      ['автоматическое отключение при проливании','защита при проливании','защита от перелива','защита от проливания','автоматическое отключение при переливе'],
+      ['блокировка управления от детей','блокировка управления','защита от детей','блокировка от детей'],
+      ['пауза','опция пауза','функция пауза','stop & go','stop&go','pause'],
+      ['поддержание тепла','функция поддержание тепла','режим поддержания тепла','keep warm'],
+      ['объединение зон нагрева','объединение зон','объединение двух зон','опция объединения двух зон (мост)','объединение двух зон (мост)','объединение зон нагрева (bridge)','объединение зон (bridge)','мост','bridge','функция bridge'],
+      ['режим ограничения мощности','ограничение мощности','ограничение потребляемой мощности','режим ограничения потребляемой мощности','eco-logic','эко-логик','режим энергосбережения (eco-logic)'],
+      ['режим ограничения мощности - пошаговый','пошаговое ограничение мощности','режим ограничения мощности пошаговый'],
+      ['автоматическая синхронизация с вытяжками','синхронизация с вытяжкой','автоматическое управление вытяжкой','автовентиляция','auto-vent','autovent'],
+      ['booster','интенсивный режим (booster)','интенсивный режим booster','работа на максимальной мощности (booster)','усиление мощности','максимальный нагрев','power boost','количество зон приготовления с функцией максимальный нагрев','количество зон приготовления с функцией booster'],
+      ['double booster','двойной booster','двойной максимальный нагрев'],
+      ['быстрый старт'],
+      ['быстрый выбор уровня приготовления'],
+      ['индикация оставшегося времени','индикация времени до конца приготовления'],
+      ['таймер окончания приготовления','таймер отключения конфорок','таймер автоматического отключения конфорок'],
+      ['поминутный таймер','таймер поминутный'],
+      ['система автоматического отключения','автоматическое отключение с использованием остаточного тепла']
+    ].map(a=>a.map(normalize));
+    const aliases=item=>{
+      const n=normalize(item),family=groups.find(a=>a.includes(n));
+      return new Set(family||[n]);
+    };
+    const hobSection=k=>/варочн.*(?:панел|поверхност)|конфорк|зоны приготовления/i.test(rec.sections?.[k]||k.split(' — ')[1]||'');
+    const ovenSection=k=>/духов|камера духов/i.test(rec.sections?.[k]||k.split(' — ')[1]||'');
+    const hobOnly=!cooker&&(/варочн.*(?:панел|поверхност)|hob/.test(cat)||!!find('количество индукционных зон приготовления','количество зон приготовления'));
+    const items=[...new Set(splitFeatures(value))];
+    const fields=new Set(),shown=[],missing=[],denied=[],conflicts=[],notes=[];
+    for(const item of items){
+      const names=aliases(item), n=normalize(item);
+      const signal=names.has('акустический сигнал окончания приготовления');
+      let matches=keys.filter(k=>names.has(normalize(baseKey(k)))&&(signal||!ovenSection(k)));
+      const preferred=matches.filter(hobSection);
+      if(preferred.length)matches=preferred;
+      else if(cooker&&!signal&&!groups.some(g=>g.includes(n)))matches=matches.filter(k=>!rec.sections?.[k]||hobSection(k));
+      const isCount=k=>/^(?:количество зон приготовления с функцией|таймер окончания приготовления|таймер поминутный)$/.test(normalize(baseKey(k)))||/^(?:количество зон приготовления с функцией)/.test(normalize(baseKey(k)));
+      const isSteps=k=>/ограничени[ея] мощности.*пошагов/.test(normalize(baseKey(k)));
+      const positive=matches.filter(k=>isYes(val(k))||(isCount(k)&&num1(val(k))>0)||(isSteps(k)&&nums(val(k)).some(x=>x>0)));
+      const negative=matches.filter(k=>!(signal&&ovenSection(k))&&(isNo(val(k))||(isCount(k)&&num1(val(k))===0)));
+      const listFields=keys.filter(k=>{
+        const f=baseKey(k);
+        return /^(?:функции|опции|режимы)(?: индукционной| электрической)? варочной (?:панели|поверхности)$/.test(f)||
+          (hobOnly&&!ovenSection(k)&&/^(?:функции|опции|программы|режимы|другие опции|дополнительные функции)$/.test(f));
+      });
+      const inLists=listFields.flatMap(k=>splitFeatures(val(k)).filter(v=>names.has(normalize(v))).map(v=>({k,v})));
+      // Для неизвестных особенностей — только точное совпадение в названной
+      // характеристике или тематическом списке; случайные числа/«Да» не доказательство.
+      if(positive.length||negative.length||inLists.length){
+        [...positive,...negative,...inLists.map(x=>x.k)].forEach(k=>fields.add(k));
+        if(negative.length&&(positive.length||inLists.length))conflicts.push(item);
+        else if(negative.length)denied.push(item);
+        const desc=[...positive,...negative].map(k=>clean(k.split(' — ')[0])+' — '+val(k)).concat(inLists.map(x=>x.v));
+        shown.push(desc.join(', '));
+        if(signal&&positive.length&&positive.every(ovenSection))notes.push('Акустический сигнал указан в разделе духовки');
+      }else missing.push(item);
+    }
+    if(!fields.size)return null;
+    const message=[
+      'Подтверждено '+(items.length-missing.length-denied.length-conflicts.length)+' из '+items.length,
+      denied.length?'Указано отсутствие: '+denied.join(', '):'',
+      conflicts.length?'Противоречивые данные: '+conflicts.join(', '):'',
+      missing.length?'Не найдено: '+missing.join(', '):'',
+      ...notes
+    ].filter(Boolean).join('. ');
+    const status=denied.length?'diff':missing.length||conflicts.length?'partial':'ok';
+    // Не скрываем явное противоречие объединением двух источников.
+    return row([...fields],shown.join('; '),{...result(status,message),...(conflicts.length||denied.length?{}:{unverified:missing})});
+  }
+
+  const scope=k=>normName(k+' '+(rec.sections?.[k]||''));
+  const secondaryOven=k=>/втор(?:ая|ой|ую)|2[- ]?я|2[- ]?й|дополнительн.*духов|треть.*духов/.test(scope(k));
+  const mainOven=k=>/основн.*духов|главн.*духов|1[- ]?я духов|первая духов/.test(scope(k));
+  const ovenField=(...labels)=>{
+    const fields=allFields(...labels).filter(k=>!secondaryOven(k)&&!/варочн.*панел|морозильн|холодильн/i.test(rec.sections?.[k]||''));
+    const main=fields.filter(mainOven);
+    const pick=main.length?main:fields;
+    // Если есть дубли в одной духовке с разными значениями, не берём первый вслепую.
+    if(!pick.length||new Set(pick.map(k=>normName(val(k)))).size>1)return null;
+    return pick[0];
+  };
+  if(cooker){
+    const typeOf=x=>{
+      x=normName(x);
+      if(/комбинир|mixed|dual fuel|газ.*электр|электр.*газ/.test(x))return 'mixed';
+      if(/индукц|induction/.test(x))return 'induction';
+      if(/стеклокерами|ceramic/.test(x))return 'ceramic';
+      if(/газ|gas/.test(x))return 'gas';
+      if(/электр|electric/.test(x))return 'electric';
+      return '';
+    };
+    const typeText={mixed:'Комбинированный',induction:'Индукционная',ceramic:'Стеклокерамическая',gas:'Газовый',electric:'Электрический'};
+    const configs=allFields('конфигурация плиты','конфигурация варочного центра','тип плиты');
+    const config=configs.find(k=>['electric','gas','mixed'].includes(typeOf(val(k))));
+    const hobFields=allFields('тип варочной панели','тип панели','тип варочной поверхности','источник питания варочной панели');
+    const hobTech=hobFields.filter(k=>['induction','ceramic','gas','mixed'].includes(typeOf(val(k))));
+    const hobTypes=[...new Set(hobTech.map(k=>typeOf(val(k))))];
+    const hobEnergy=hobTypes.length===1?({induction:'electric',ceramic:'electric',gas:'gas',mixed:'mixed'}[hobTypes[0]]):
+      hobFields.some(k=>typeOf(val(k))==='electric')?'electric':'';
+    const explicitOven=ovenField('тип духового шкафа','тип прибора духовки','источник питания духовки','тип основной духовки','тип духовки');
+    let ovenEnergy=explicitOven&&['gas','electric'].includes(typeOf(val(explicitOven)))?typeOf(val(explicitOven)):'';
+    const source=allFields('источник питания').find(k=>['electric','gas','mixed'].includes(typeOf(val(k))));
+    const conf=config?typeOf(val(config)):'';
+    const chamberHeat=['мощность нижнего нагревательного элемента','мощность кольцевого нагревательного элемента','мощность верхнего нагревательного элемента'].map(n=>ovenField(n)).find(k=>k&&num1(val(k))>0);
+    if(!ovenEnergy){
+      if(conf==='electric'||conf==='gas')ovenEnergy=conf;
+      else if(conf==='mixed'&&hobEnergy==='gas')ovenEnergy='electric';
+      else if(conf==='mixed'&&hobEnergy==='electric')ovenEnergy='gas';
+      else if(chamberHeat&&num1(val(chamberHeat))>0&&explicitOven&&!/газ/i.test(val(explicitOven)))ovenEnergy='electric';
+      else if(source&&typeOf(val(source))==='electric'&&hobEnergy==='electric'&&explicitOven&&!/газ/i.test(val(explicitOven)))ovenEnergy='electric';
+    }
+    const show=(fields,display,ok,explain)=>row([...new Set(fields.filter(Boolean))],display,equal(ok,explain));
+    if(key==='вид'&&['electric','gas','mixed'].includes(typeOf(local))){
+      const combined=conf||(hobEnergy&&ovenEnergy?(hobEnergy===ovenEnergy?hobEnergy:'mixed'):'');
+      if(!combined)return null;
+      return show(config?[config]:[...hobFields,source,explicitOven,chamberHeat],typeText[combined],typeOf(local)===combined,'Конфигурация варочного центра');
+    }
+    if(key==='тип панели'||key==='тип варочной панели'){
+      const want=typeOf(local);
+      if(want==='electric'&&hobEnergy)return show(hobFields,typeText[hobEnergy],hobEnergy==='electric','Источник нагрева варочной панели');
+      if(want&&hobTypes.length===1)return show(hobTech,typeText[hobTypes[0]],want===hobTypes[0],'Технология варочной панели');
+      if(want&&hobTypes.length>1)return row(hobTech,hobTech.map(k=>val(k)).join('; '),result('partial','Указано несколько технологий панели'));
+      return null;
+    }
+    if(key==='тип духового шкафа'&&['electric','gas'].includes(typeOf(local))){
+      if(!ovenEnergy)return null;
+      const fields=[explicitOven,...(config?[config]:[...hobFields,source,chamberHeat])];
+      return show(fields,typeText[ovenEnergy],typeOf(local)===ovenEnergy,'Источник нагрева духовки; не тип варочной панели');
+    }
+  }
+  if(key==='переключатели'){
+    // Каждый заявленный вид управления проверяем отдельно. Стиль ручек
+    // ("Классика") сам по себе не тип, но название поля "Поворотные переключатели" — доказательство.
+    const controlType=x=>{
+      x=normName(x);const types=[];
+      if(/поворот|rotary|knob/.test(x))types.push('Поворотные');
+      if(/сенсор|touch/.test(x))types.push('Сенсорные');
+      if(/кнопочн|механическ.*кнопк|^кнопки$|push.button/.test(x))types.push('Кнопочные');
+      return types;
+    };
+    const expected=[...new Set(splitFeatures(value).flatMap(controlType))];
+    if(expected.length){
+      const fields=allFields('переключатели','поворотные переключатели','сенсорные переключатели','тип управления','управление','элементы управления','тип переключателей','дисплей','тип дисплея');
+      const evidence=new Map(),denied=new Map();
+      for(const k of fields){
+        if(!clean(val(k)))continue;
+        if(isNo(val(k))||clean(val(k))==='0'){
+          for(const t of controlType(k))denied.set(t,k);
+          continue;
+        }
+        const got=controlType(k+' '+val(k));
+        for(const t of got){
+          if(!evidence.has(t))evidence.set(t,[]);
+          evidence.get(t).push(k);
+        }
+      }
+      const digi=iconFor(['DISPLAY_NAME_DIGISCREEN'],['DigiScreen']);
+      if(digi)for(const t of ['Поворотные','Сенсорные']){
+        if(!evidence.has(t))evidence.set(t,[]);
+        evidence.get(t).push('Пиктограмма: DigiScreen');
+      }
+      const verified=expected.filter(x=>evidence.has(x)),missing=expected.filter(x=>!evidence.has(x));
+      const negative=expected.filter(x=>denied.has(x));
+      if(!verified.length&&!negative.length)return null;
+      const matchedFields=[...new Set([...verified.flatMap(t=>evidence.get(t)),...negative.map(t=>denied.get(t))])];
+      if(negative.length)return row(matchedFields,[...verified,...negative.map(t=>t+' — Нет')].join('; '),result(negative.some(t=>verified.includes(t))?'partial':'diff','Явно указано отсутствие: '+negative.join(', ')));
+      return row(matchedFields,verified.join('; '),{...result(missing.length?'partial':'ok',missing.length?'Не подтверждено: '+missing.join(', '):'Подтверждён каждый вид переключателей'),unverified:missing});
+    }
+  }
+  if(oven){
+    if(['объем духового шкафа','объем духовки','объем камеры','полезный объем духовки'].includes(key)){
+      const k=ovenField('полезный объем','полезный объем духовки','полезный объем духового шкафа','объем духовки','объем камеры');
+      if(k)return directNumeric(k,'л');
+      return null;
+    }
+    if(key==='внутреннее стекло дверцы'||key==='внутреннее стекло'){
+      const claims=[];
+      if(/съемн/.test(local))claims.push(['Съемное',ovenField('внутренние стекла дверцы съемные','внутреннее стекло дверцы съемное')]);
+      if(/сплошн/.test(local))claims.push(['Сплошное',ovenField('внутреннее стекло дверцы сплошное','внутренние стекла дверцы сплошные')]);
+      if(claims.length){
+        const hits=claims.filter(([,k])=>k),missing=claims.filter(([,k])=>!k||!isYes(val(k))).map(([n])=>n);
+        if(hits.length){
+          const negative=hits.some(([,k])=>isNo(val(k)));
+          return row(hits.map(([,k])=>k),hits.map(([n,k])=>n+' — '+val(k)).join('; '),{...result(negative?'diff':missing.length?'partial':'ok',missing.length?'Не подтверждено: '+missing.join(', '):''),unverified:missing});
+        }
+      }
+    }
+    if(key==='остекление дверцы'||key==='количество стекол дверцы'){
+      const k=ovenField('количество стекол дверцы','количество стекол в дверце','число стекол дверцы');
+      if(k){
+        const n=num1(value)??(/двойн/.test(local)?2:/тройн/.test(local)?3:/четверн/.test(local)?4:null);
+        if(n!==null)return row([k],val(k),equal(n===num1(val(k)),'Количество стекол'));
+      }
+      return null;
+    }
+    if(key==='внутреннее освещение'){
+      const count=ovenField('количество ламп подсветки','количество ламп','число ламп подсветки');
+      const kind=ovenField('тип подсветки','тип ламп подсветки','тип лампы','тип внутреннего освещения');
+      const tech=x=>{x=normName(x);return /галоген/.test(x)?'Галогенная':/светодиод|(?:^|[^a-z])led(?:[^a-z]|$)/.test(x)?'LED':/накаливан/.test(x)?'Лампа накаливания':/люминесцент/.test(x)?'Люминесцентная':'';};
+      const n=num1(value), t=tech(value), actual=kind&&tech(val(kind));
+      if((n!==null||t)&&(count||kind)){
+        const fields=[count,kind].filter(Boolean),missing=[];
+        let diff=false;
+        if(n!==null){if(!count||num1(val(count))===null)missing.push('количество ламп');else if(n!==num1(val(count)))diff=true;}
+        if(t){if(!actual)missing.push('тип ламп');else if(t!==actual)diff=true;}
+        const desc=[count?'Количество ламп: '+val(count):null,kind?'Тип: '+val(kind):null].filter(Boolean).join('; ');
+        return row(fields,desc,{...result(diff?'diff':missing.length?'partial':'ok',missing.length?'Не подтверждено: '+missing.join(', '):''),unverified:missing});
+      }
+    }
+    if(/^(?:мощность грилей|мощность гриля|мощность большого гриля|мощность малого гриля)$/.test(key)){
+      const regular=ovenField('мощность гриля')||ovenField('мощность малого гриля');
+      const large=ovenField('мощность большого гриля','мощность полного гриля');
+      const k=key==='мощность грилей'?(large||regular):key==='мощность большого гриля'?large:key==='мощность малого гриля'?(ovenField('мощность малого гриля')||regular):regular;
+      if(!k)return null;
+      const a=powerUnit(value)||powerUnit(name), b=powerUnit(val(k))||powerUnit(k);
+      if(!a||!b||nums(value).length!==1||nums(val(k)).length!==1)return row([k],val(k),result('partial','Уточните единицы и мощность'));
+      const off=scale(num1(val(k)),b), our=scale(num1(value),a);
+      const explain=key==='мощность грилей'&&large?'Суммарный режим большого гриля, не мощность малого гриля':'Мощность в ваттах';
+      return row([k],off+' Вт',equal(our===off,explain));
+    }
+    const ovenCounts={
+      'количество духовых шкафов':['количество духовок','количество духовых шкафов'],
+      'уровни приготовления':['количество уровней приготовления','уровни приготовления'],
+      'количество уровней приготовления':['количество уровней приготовления','уровни приготовления']
+    };
+    if(ovenCounts[key]){
+      const k=ovenField(...ovenCounts[key]);if(k)return directNumeric(k,'шт.');
+    }
+  }
+  if(cooker&&(key==='количество конфорок'||key==='общее количество конфорок')){
+    const k=find('количество зон приготовления','количество конфорок','количество зон нагрева');if(k)return directNumeric(k,'шт.');
+  }
+  if(cooker&&(key==='интенсивный режим (booster)'||key==='booster')&&(isYes(value)||isNo(value))){
+    const k=keys.find(k=>/^количество зон приготовления с функцией максимальн/i.test(k));
+    if(k&&num1(val(k))!==null)return row([k],val(k),yesMatch(num1(val(k))>0));
+  }
+
+  // Старую и новую шкалы не конвертируем: на нашем сайте они уже указаны через "/".
+  if(key==='класс энергопотребления (россия/европа)'||key==='класс энергоэффективности (россия/европа)'){
+    const grades=clean(value).toUpperCase().replace(/А/g,'A').split('/').map(x=>x.trim());
+    const grade=x=>clean(x).toUpperCase().replace(/А/g,'A').match(/^[A-G]\+{0,4}$/)?.[0];
+    const fields=keys.filter(k=>/^(?:новый )?класс (?:энергоэффективности|энергопотребления)(?:\s*\([^)]*\))?$/i.test(fieldKey(k.split(' — ')[0])));
+    if(grades.length===2&&grade(grades[0])&&/^[A-G]$/.test(grades[1])){
+      const k=fields.find(k=>/2019|европ|новая шкала/i.test(k+' '+(rec.sections?.[k]||''))&&/^[A-G]$/.test(grade(val(k))||''))||
+        fields.find(k=>!/росси|стар(?:ый|ая)|2010/i.test(k+' '+(rec.sections?.[k]||''))&&/^[A-G]$/.test(grade(val(k))||''));
+      const legacy=fields.find(k=>/росси|стар(?:ый|ая)|2010/i.test(k+' '+(rec.sections?.[k]||''))||/\+/.test(grade(val(k))||''));
+      if(k){
+        const off=grade(val(k)), old=legacy&&grade(val(legacy));
+        if(off!==grades[1])return row([k],val(k),result('diff','Европейский класс не совпадает'));
+        if(old&&old!==grades[0])return row([legacy,k],old+'/'+off,result('diff','Старый класс не совпадает'));
+        return row([k,legacy],old?old+'/'+off:val(k),result('ok',old?'Обе шкалы совпадают':'Совпадает класс по новой европейской шкале; старый отдельно не сравнивался'));
+      }
+      if(legacy)return row([legacy],val(legacy),equal(grade(val(legacy))===grades[0],'Сравнение по старой шкале; новая не указана'));
+      return null;
+    }
+  }
+  // Значение в градусах и механизм регулировки — принципиально разные поля.
+  if((key==='регулировка температуры'||key==='температурный диапазон'||key==='диапазон температур')&&nums(value).length){
+    const ranges=keys.filter(k=>/^(?:регулировка температуры|температурный диапазон|диапазон температур)$/i.test(fieldKey(k.split(' — ')[0]))&&nums(val(k)).length===2);
+    const groupOf=k=>normName(rec.sections?.[k]||k.split(' — ')[1]||'');
+    const secondary=k=>/(?:втор(?:ая|ой|ую)|2[- ]?я|2[- ]?й|дополнительн|треть)/i.test(k+' '+groupOf(k));
+    const main=k=>/основн.*духов|главн.*духов|1[- ]?я духов/i.test(k+' '+groupOf(k));
+    const primary=ks=>{const p=ks.filter(main);return p.length===1?p[0]:ks.length===1?ks[0]:null;};
+    const range=primary(ranges.filter(k=>!secondary(k)));
+    const tempKeys=(...labels)=>keys.filter(k=>labels.includes(fieldKey(k.split(' — ')[0]))&&!secondary(k)&&nums(val(k)).length===1);
+    const lows=tempKeys('минимальная температура','минимальная температура духовки','температура минимальная');
+    const highs=tempKeys('максимальная температура','максимальная температура духовки','температура максимальная');
+    const pairs=lows.flatMap(l=>highs.filter(h=>groupOf(l)===groupOf(h)).map(h=>[l,h]));
+    const mainPairs=pairs.filter(([l,h])=>main(l)||main(h));
+    const pair=mainPairs.length===1?mainPairs[0]:pairs.length===1?pairs[0]:null;
+    const lo=pair?.[0]||(!highs.length?primary(lows):null);
+    const hi=pair?.[1]||(!lows.length?primary(highs):null);
+    if(range)return row([range],val(range),numeric(nums(value),nums(val(range)),'°C'));
+    if(lo&&hi&&nums(val(lo)).length===1&&nums(val(hi)).length===1)return row([lo,hi],num1(val(lo))+'–'+num1(val(hi))+' °C',numeric(nums(value),[num1(val(lo)),num1(val(hi))],'°C'));
+    if((lo&&nums(val(lo)).length===1)||(hi&&nums(val(hi)).length===1)){
+      const k=lo&&nums(val(lo)).length===1?lo:hi;
+      const expected=k===lo?nums(value)[0]:nums(value).at(-1);
+      return row([k],val(k),result(num1(val(k))===expected?'partial':'diff','Доступна только '+(k===lo?'нижняя':'верхняя')+' граница диапазона'));
+    }
+    return null;
+  }
+  // Тип дисплея (LED/LCD/TFT/OLED) не равен типу управления (Touch).
+  if(key==='дисплей'||key==='тип дисплея'){
+    const tech=x=>{
+      x=normName(x);
+      if(/oled|органическ.*светодиод/.test(x))return 'OLED';
+      if(/tft/.test(x))return 'TFT';
+      if(/lcd|жидкокристалл|(?:^|\s)жк(?:\s|$)/.test(x))return 'LCD';
+      if(/(?:^|[^a-z])led(?:[^a-z]|$)|светодиод/.test(x))return 'LED';
+      return '';
+    };
+    const t=tech(value);
+    if(t){
+      const fields=keys.filter(k=>/^(?:тип дисплея|дисплей|тип экрана|экран)$/i.test(fieldKey(k.split(' — ')[0])));
+      const typed=fields.filter(k=>tech(val(k)));
+      const display=typed.find(k=>fieldKey(k)==='тип дисплея')||typed[0];
+      if(display){
+        const o=tech(val(display));
+        if(t===o)return row([display],val(display),result('ok','Тип дисплея совпадает'));
+        // LED может означать подсветку LCD: не делаем вывод о технологии матрицы.
+        if([t,o].includes('LCD')&&[t,o].includes('LED'))return row([display],val(display),result('partial','LED и LCD описывают разные свойства; требуется уточнение'));
+        return row([display],val(display),result('diff','Тип дисплея отличается'));
+      }
+      const color=find('цвет светодиодного дисплея');
+      if(t==='LED'&&color&&!isNo(val(color))&&clean(val(color)))return row([color],'Светодиодный (LED)',result('ok','Подтверждён полем цвета светодиодного дисплея: '+val(color)));
+      const dName=find('название дисплея','display name');
+      // Официальный английский SMEG описывает эту конкретную пиктограмму
+      // DigiScreen как 4.3" LED. Сенсорное управление само по себе этого не доказывает.
+      const digi=iconFor(['DISPLAY_NAME_DIGISCREEN'],['DigiScreen']);
+      if(t==='LED'&&(digi||(dName&&/^digiscreen$/i.test(clean(val(dName)))))){
+        return row([dName,digi?'Пиктограмма: DigiScreen':null],'Светодиодный (LED)',result('ok','Технология LED подтверждена производителем для DigiScreen'));
+      }
+      return null;
+    }
+  }
+  if(key==='страна-производитель'){
+    const k=find('страна производства','страна происхождения','страна-производитель');
+    if(k){
+      const countries={it:'италия',cn:'китай',tr:'турция',de:'германия',pl:'польша',es:'испания',fr:'франция',ro:'румыния',pt:'португалия',si:'словения'};
+      const country=x=>{const n=normName(x).replace(/\*+$/,'').trim();return countries[n]||n;};
+      return row([k],val(k),equal(country(value)===country(val(k))));
+    }
+  }
+  if(fridge){
+    // Группа камеры важнее совпадения числа. Не смешиваем полки и дверцы.
+    const compartment=t=>{
+      const n=normName(t);
+      const f=/морозиль|freezer/.test(n), c=/холодиль|холодн(?:ого|ой|ая|ое)|\bfridge\b|refrigerator/.test(n);
+      return f===c?'':f?'freezer':'fridge';
+    };
+    const fieldComp=k=>compartment(baseKey(k))||compartment(rec.sections?.[k]||'');
+    const storageField=(side,...labels)=>allFields(...labels).find(k=>{
+      const g=normName(rec.sections?.[k]||'');
+      return !/дверц|двери|door/.test(g)&&fieldComp(k)===side;
+    });
+    const uncertain=msg=>({...result('partial',msg),unconfirmed:true});
+    const exactModel=String(rec.url||'').split(/[?#]/)[0].replace(/\/$/,'').split('/').pop()?.toUpperCase()||'';
+    if(key==='фиксированных полок в холодильной камере'){
+      const k=storageField('fridge','количество фиксированных полок','количество фиксированных полок в холодильной камере','количество фиксированных полок холодильного отделения');
+      if(k)return directNumeric(k);
+      const all=storageField('fridge','количество полок','количество полок холодильной камеры','количество полок холодильного отделения');
+      if(all)return row([all],val(all),uncertain('Указано общее количество полок, фиксированные отдельно не подтверждены'));
+      const cover=storageField('fridge','крышка ящика для овощей','крышка ящика для овощей и фруктов');
+      if(cover&&isYes(val(cover)))return row([],'Не указано',uncertain('Есть крышка ящика в холодильном отделении; количество фиксированных полок не указано. Полки морозильника не учитываются.'));
+      return null;
+    }
+    if(key==='ящиков для овощей и фруктов'){
+      const k=allFields('количество ящиков для овощей и фруктов','количество контейнеров для овощей и фруктов').find(k=>fieldComp(k)!=='freezer');
+      if(!k)return null;
+      const r=numeric(nums(value),nums(val(k)),'');
+      const low=storageField('fridge','низкотемпературный отсек','низкотемпературное отделение');
+      const total=storageField('fridge','количество отделений');
+      // FQI48XD: один специализированный ящик; второй допускает режим овощей
+      // (руководство 91477B355/RU, стр. 82, §3.6.3 и фото модели).
+      if(exactModel==='FQI48XD'&&num1(value)===2&&num1(val(k))===1&&low&&isYes(val(low))&&total&&num1(val(total))===2)
+        return row([k,low,total],val(k),result('partial','1 специализированный ящик + 1 зона свежести с режимом овощей (инструкция SMEG, стр. 82): https://doc.smeg.it/qr/91477B355/RU'));
+      return row([k],val(k),r.status==='diff'&&low&&isYes(val(low))?result('diff','Указано число именно ящиков для овощей и фруктов; низкотемпературный отсек указан отдельно'):r);
+    }
+    if(key==='полок в морозильной камере'||key==='ящиков в морозильной камере'||key==='регулируемых полок в холодильной камере'){
+      const k=key==='полок в морозильной камере'
+        ?storageField('freezer','количество полок','количество полок морозильной камеры','количество полок морозильного отделения')
+        :key==='ящиков в морозильной камере'
+        ?storageField('freezer','количество ящиков','количество ящиков морозильной камеры','количество ящиков морозильного отделения')
+        :storageField('fridge','количество регулируемых полок','количество регулируемых полок в холодильной камере','количество регулируемых полок холодильного отделения');
+      return k?directNumeric(k):null;
+    }
+    const fridgeNums={
+      'общий объем':['полный объем','общий объем','полезный объем общий'],
+      'объем холодильной камеры':['сумма объемов холодильного отделения и незамерзающего отделения','объем холодильной камеры','объем холодильного отделения','полезный объем холодильной камеры'],
+      'объем морозильной камеры':['сумма объемов морозильников','объем морозильной камеры','объем морозильного отделения','полезный объем морозильной камеры'],
+      'регулируемых полок на двери':['количество регулируемых полок на дверце','количество регулируемых полок на двери'],
+      'автономное сохранение холода':['поддержание температуры при отключении энергии','время автономного сохранения холода','автономное сохранение холода'],
+      'эффективность замораживания':['4* - мощность замораживания','мощность замораживания','производительность замораживания'],
+      'потребление электроэнергии':['годовое энергопотребление','годовое потребление энергии','энергопотребление в год'],
+      'уровень шума':['эмиссия воздушного акустического шума','эмиссия воздушного акустического шума (дб)','уровень шума']
+    };
+    if(fridgeNums[key]){
+      const group=key.includes('морозильной камере')?/морозильн/i:key.includes('холодильной камере')?/холодильн/i:null;
+      const k=group?groupedKey(group,...fridgeNums[key]):find(...fridgeNums[key]);
+      if(k){
+        let offNums=nums(val(k));
+        if(key==='уровень шума')offNums=offNums.slice(0,1); // re 1 пВт — справочная единица
+        if(key==='потребление электроэнергии'&&!/год/i.test(name))return null;
+        return row([k],val(k),numeric(nums(value),offNums,key==='уровень шума'?'дБ':key.includes('объем')?'л':''));
+      }
+    }
+    if(key==='способ установки'){
+      const k=find('установка','тип установки');
+      if(k&&/отдельностоящ/.test(local)&&/отдельностоящ/.test(normName(val(k))))return row([k],val(k),result('ok'));
+    }
+    if(key==='вид холодильника'&&/морозильник/.test(local)){
+      const family=find('семейство продуктов'), freezer=find('сумма объемов морозильников','объем морозильной камеры','объем морозильного отделения');
+      if(family&&freezer&&/холодильник/i.test(val(family))&&num1(val(freezer))>0)return row([family,freezer],val(family)+'; '+val(freezer),result('ok','Морозильное отделение подтверждено'));
+    }
+    if(key==='форм-фактор'&&/side[\s–—-]*by[\s–—-]*side|бок\s*о\s*бок/.test(local)){
+      const side=x=>/side[\s–—-]*by[\s–—-]*side|бок\s*о\s*бок/i.test(x);
+      const entry=allFields('форм-фактор','тип холодильника','категория').find(k=>side(val(k)));
+      if(entry)return row([entry],val(entry),result('ok','Официально указан Side-by-Side'));
+      const exact=find('форм-фактор');
+      if(exact&&/french door|французск.*двер|bottom mount|top mount|морозильн.*(?:сверху|снизу)/i.test(val(exact)))
+        return row([exact],val(exact),result('diff','Указан другой форм-фактор'));
+      const titleText=[rec.title,...(rec.formText||[])].find(side);
+      if(titleText)return row(['Описание модели'],'Бок о бок (Side-by-Side)',result('ok','В описании модели: '+titleText));
+      // Проверенные записи именно этих моделей в официальном каталоге.
+      // Четыре двери сами по себе не доказывают Side-by-Side.
+      const model=String(rec.url||'').split(/[?#]/)[0].replace(/\/$/,'').split('/').pop()?.toUpperCase()||'';
+      const source=rec.source==='smeg'&&['FQI48XD','FQI48KD','FQI60KD','FQ60XDAIE','FQ60XDE','FQ960BL6','FQ960P6','FQ960PB6','FQ60CPO6'].includes(model)
+        ?'SMEG France, раздел Side-by-Side: https://www.smeg.com/fr/refrigerateurs/refrigerateurs-side-by-side'
+        :rec.source==='store'&&['FQI48XD','FQI48KD'].includes(model)
+        ?'Описание модели в официальном каталоге smeg-store.ru: https://smeg-store.ru/category/holodilniki/kholodilniki/'
+        :rec.source==='store'&&model==='FQI48XE'
+        ?'Описание модели: https://smeg-store.ru/fqi48xe/':'';
+      if(source)return row(['Подтверждённая официальная категория'],'Бок о бок (Side-by-Side)',result('ok',source));
+      return null;
+    }
+    if(key==='обработка против отпечатков пальцев'){
+      const fields=candidatesOf('отделка','тип нерж. стали двери','обработка против отпечатков пальцев');
+      const hit=fields.find(k=>/против отпечатков|защит.*отпечатк/i.test(val(k))||isYes(val(k)));
+      if(hit)return row([hit],val(hit),yesMatch(true));
+      const icon=iconFor(['FINGERFRIENDLYSTAINLESSSTEEL'],['Нержавеющая сталь с защитой от отпечатков пальцев']);
+      if(icon)return iconRow(icon);
+    }
+    if(key==='фурнитура'){
+      const k=find('цвет ручек');
+      if(k&&synColor(value)===synColor(val(k)))return row([k],val(k),result('partial','Цвет ручек подтверждён; остальная фурнитура не уточнена'));
+    }
+    if(key==='глубина с ручкой'){
+      const k=find('глубина с ручкой','глубина с ручками');
+      if(k){const u=lengthUnit(val(k))||lengthUnit(k);const a=lengthUnit(value)||lengthUnit(name);if(u&&a)return row([k],val(k),numeric(nums(value).map(n=>scale(n,a)),nums(val(k)).map(n=>scale(n,u)),'мм'));}
+      const d=find('глубина без ручек'),h=find('ручка','тип ручки');
+      if(d&&h&&/встроенн/i.test(val(h)))return row([d,h],val(d)+'; '+val(h),result('partial','Указана глубина без ручек; ручка встроенная'));
+    }
+    if(/^(?:размораживание|разморозка)(?: (?:холодильн|морозильн)\S* (?:камеры|отделения))?$/.test(key)){
+      const side=compartment(key)||'freezer';
+      const sideName=side==='fridge'?'Холодильное отделение':'Морозильное отделение';
+      const defFields=keys.filter(k=>/^(?:размораживание|разморозка)(?:\s+(?:холодильн|морозильн)\S*(?:\s+(?:камеры|отделения))?)?$/.test(baseKey(k)));
+      // Тип разморозки (авто/ручная) отдельно от технологии (капельная/No Frost).
+      const mode=x=>{
+        const n=normName(x);
+        const manual=/ручн|manual/.test(n), nofrost=/no[\s-]*frost|без инея/.test(n), drip=/капельн|drip/.test(n), auto=/автоматическ|automatic/.test(n)||nofrost||drip;
+        return manual===auto?'':manual?'manual':'auto';
+      };
+      const tech=x=>/no[\s-]*frost|без инея/i.test(x)?'nofrost':/капельн|drip/i.test(x)?'drip':'';
+      const splitValue=t=>clean(t).split(/\s*[,;/]\s*|\s+(?:и|and)\s+/).filter(Boolean);
+      const scoped=x=>compartment(x)||(/(?:^|\s)холод\.(?:$|\s)/i.test(x)?'fridge':'');
+      const combine=(k,v,extra=[],why='')=>{
+        const want=mode(value), other=mode(v);
+        const expectedTech=tech(value), actualTech=tech(v);
+        const r=!want||!other?uncertain('Тип разморозки не уточнён')
+          :want!==other?result('diff')
+          :expectedTech&&actualTech&&expectedTech!==actualTech?result('diff','Различается технология разморозки')
+          :expectedTech&&!actualTech?uncertain('Автоматическое размораживание подтверждено, технология не уточнена')
+          :result('ok');
+        return row([k,...extra],v,{...r,explain:[sideName,why,r.explain].filter(Boolean).join(' · ')});
+      };
+      // Сначала точное поле камеры или одноимённая строка в её разделе.
+      const explicit=defFields.filter(k=>fieldComp(k)===side);
+      const direct=explicit.find(k=>mode(val(k)));
+      if(direct)return combine(direct,val(direct));
+      // Общая строка иногда содержит отдельные значения для каждой камеры:
+      // FAB28RCR6: автоматическая для холод., ручная для морозильника.
+      const common=defFields.filter(k=>!fieldComp(k));
+      for(const k of common){
+        const pieces=splitValue(val(k));
+        const relevant=pieces.filter(p=>scoped(p)===side&&mode(p));
+        if(relevant.length===1)return combine(k,relevant[0],[],'В общей строке значение указано отдельно для этой камеры');
+      }
+      const full=keys.find(k=>/^(?:полный.*без инея|полный.*no[\s-]*frost|total\s+no[\s-]*frost)/i.test(baseKey(k))&&isYes(val(k)));
+      const nof=keys.find(k=>/^разморозка без инея$/.test(baseKey(k))&&scoped(val(k))===side&&!isNo(val(k)));
+      const cool=allFields('тип охлаждения').find(k=>splitValue(val(k)).some(p=>scoped(p)===side&&tech(p)==='nofrost'));
+      const cover=full||nof||cool;
+      const same=common.find(k=>mode(val(k))&&!splitValue(val(k)).some(p=>scoped(p)));
+      if(cover){
+        if(same&&mode(val(same))==='manual')return row([same,cover],val(same)+'; '+val(cover),uncertain('Общее значение противоречит No Frost; проверить инструкцию'));
+        return combine(same||cover,'Автоматическая (No Frost)',same?[cover]:[],full?'Полный No Frost для обеих камер':'No Frost указан для этой камеры');
+      }
+      // Официальный информационный лист точной модели подтверждает A/A.
+      // У магазина иногда нет отдельной строки полного No Frost.
+      if(exactModel==='FQI48XD'&&same&&mode(val(same))==='auto')
+        return combine(same,'Автоматическая (No Frost)',[],'Обе камеры: информационный лист SMEG FQI48XD https://pi-exchange.smeg.it/productFiche/FQI48XD/ru-RU');
+      // Одна камера: общее значение относится к ней. Для комбинированного
+      // холодильника одиночная "Ручная" / "Автоматическая" без уточнения
+      // НЕ доказывает метод обеих камер (пример C475VE).
+      const fv=allFields('сумма объемов морозильников','полезный объем морозильного отделения','объем морозильной камеры').find(k=>num1(val(k))!==null);
+      const cv=allFields('сумма объемов холодильного отделения и незамерзающего отделения','полезный объем холодильного отделения','объем холодильной камеры').find(k=>num1(val(k))!==null);
+      const family=normName(val(find('семейство продуктов')));
+      const one=side==='freezer'?(/^морозильник$|^freezer$/.test(family)||(cv&&num1(val(cv))===0)):fv&&num1(val(fv))===0;
+      if(same&&one)return combine(same,val(same),[],'Общее значение для единственной камеры');
+      const k=explicit[0]||same||common[0];
+      if(k)return row([k],val(k),uncertain('Тип разморозки именно этой камеры не подтверждён: '+sideName));
+      return null;
+    }
+    if(key==='динамическая система охлаждения'){
+      const k=find('многопоточная система охлаждения','динамическая система охлаждения');
+      if(k)return present([k]);
+      const icon=iconFor(['METAL_MULTIFLOW'],['Многопоточная система охлаждения']);
+      if(icon)return iconRow(icon);
+    }
+    if(key==='материал полок в холодильной камере'){
+      const k=groupedKey(/холодильн/i,'материал полок','тип регулируемых полок','материал полок в холодильном отделении');
+      if(k&&/закален.*стекл/.test(local)&&/стекло/i.test(val(k)))return row([k],val(k),/закален/i.test(val(k))?result('ok'):result('partial','Стекло подтверждено, закалённое — не уточнено'));
+      if(k)return row([k],val(k),compareField(name,value,val(k)));
+    }
+    if(key==='фиксированных полок на двери'){
+      // Назначение полки (для бутылок) не доказывает её фиксированность.
+      const fields=allFields('количество фиксированных полок на дверце','количество фиксированных полок на двери','количество нерегулируемых полок на дверце','количество нерегулируемых полок на двери');
+      const k=fields.find(k=>fieldComp(k)==='fridge')||fields.find(k=>!fieldComp(k));
+      return k?directNumeric(k):null;
+    }
+    if(key==='оснащение холодильной камеры'){
+      const k=groupedKey(/холодильн/i,'аксессуары','оснащение холодильной камеры');
+      if(k){
+        const off=splitFeatures(val(k)).map(normFeature), ours=splitFeatures(value).map(normFeature);
+        const missing=ours.filter(x=>!off.includes(x));
+        return row([k],val(k),result(missing.length?'partial':'ok',missing.length?'Не подтверждено: '+missing.join(', '):''));
+      }
+    }
+    if(key==='ледогенератор'){
+      const k=find('льдогенератор','ледогенератор');
+      if(k&&/ручн/.test(local)&&/ручн/i.test(val(k)))return row([k],val(k),result('ok'));
+    }
+    if(key==='управление'){
+      const k=find('тип контроля температуры','управление','тип управления');
+      if(k&&/электрон/.test(local)&&/электрон/i.test(val(k)))return row([k],val(k),result('ok'));
+    }
+    if(key==='элементы управления'){
+      const k=find('тип дисплея','дисплей'), ctrl=find('тип управления','управление');
+      if(k&&/lcd|жидкокристалл/.test(local)&&/led|светодиод/i.test(val(k)))return row([k],val(k),result('partial','Официально указан светодиодный дисплей, LCD и сенсорное управление не уточнены'));
+      if(k&&ctrl)return row([k,ctrl],val(k)+'; '+val(ctrl),result('partial','Проверить тип дисплея и управления отдельно'));
+    }
+    if(/^(?:система )?без инея|no frost|no-frost/.test(key)){
+      const k=keys.find(k=>/^полный.*без инея|^total no.?frost/i.test(normName(k)));
+      if(k&&/холодильн.*морозильн|total/.test(local))return row([k],val(k),equal(isYes(val(k)),'Полный No Frost'));
+      const k2=find('тип охлаждения','разморозка без инея');
+      if(k2&&(/no.?frost|без инея/i.test(val(k2))||(fieldKey(k2)==='разморозка без инея'&&isYes(val(k2)))))return row([k2],val(k2),result('partial','No Frost подтверждён, охват отделений не указан'));
+    }
+    if(key==='внутреннее освещение'){
+      const k=find('тип подсветки холодильного отделения','тип внутреннего освещения','тип подсветки');
+      if(k&&/светодиод|led/.test(local)&&/светодиод|led/i.test(val(k)))return row([k],val(k),result('ok'));
+    }
+    if(key==='индикация при открытой дверце'){
+      const k=find('акустический сигнал при открытой дверце','сигнал открытой дверцы');
+      if(k&&/акустическ|звуков/.test(local))return row([k],val(k),isNo(val(k))?result('diff'):isYes(val(k))?result('ok'):result('partial'));
+    }
+    if(key==='индикация при повышении температуры'){
+      const k=find('акустический сигнал повышения температуры','сигнал повышения температуры','сигнал при повышении температуры');
+      if(k&&/акустическ|звуков/.test(local))return row([k],val(k),isNo(val(k))?result('diff'):isYes(val(k))?result('ok'):result('partial'));
+    }
+    if(key==='климатический класс'){
+      const k=find('климатический класс');
+      if(k){const a=local.match(/\b(?:sn|st|n|t)\b/g)||[],b=normName(val(k)).match(/\b(?:sn|st|n|t)\b/g)||[];if(a.length&&b.length)return row([k],val(k),equal(setEq(a,b)));}
+    }
+    if(key==='дополнительные параметры'){
+      const items=splitFeatures(value), hits=[], missing=[];
+      for(const x of items){
+        if(/антибактериальн.*фильтр/i.test(x)){
+          const k=find('антибактериальный фильтр','антибактериальный фильтр запаха');
+          if(k&&isYes(val(k))){hits.push(k);if(/запах/i.test(x)&&!/запах/i.test(k+' '+val(k)))missing.push(x+' (устранение запахов не уточнено)');continue;}
+        }
+        if(/металлическ.*стенк.*multiflow|multiflow.*металлическ/i.test(x)){
+          const k=find('многопоточная система охлаждения');
+          if(k&&/металл/i.test(val(k))){hits.push(k);continue;}
+          const icon=iconFor(['METAL_MULTIFLOW']);if(icon){hits.push('Пиктограмма: '+(icon.name||icon.code));continue;}
+        }
+        missing.push(x);
+      }
+      if(hits.length)return row(hits,hits.map(k=>k+(val(k)?' — '+val(k):'')).join('; '),result(missing.length?'partial':'ok',missing.length?'Не подтверждено: '+missing.join(', '):''));
+    }
+    const featureRules=[
+      [['блокировка управления от детей','защита от детей'],['блокировка управления','защита от детей'],['CHILD_SAFETY']],
+      [['суперохлаждение','быстрое охлаждение'],['быстрое охлаждение','суперохлаждение'],[]],
+      [['суперзаморозка','быстрая заморозка'],['быстрая заморозка','быстрое замораживание','зона быстрой заморозки','кнопка быстрой заморозки'],['FAST_FREEZING']],
+      [['функция отпуск','отпуск'],['отпуск','функция отпуск','режим отпуск'],['HOLIDAY']],
+      [['эко','eco','экономичный режим'],['экономичный','эко','eco','режим экономии энергии'],['ECONOMY']],
+      [['таймер охлаждения'],['таймер охлаждения'],[]]
+    ];
+    const rule=featureRules.find(([names])=>names.some(n=>matchFeature(n,key)));
+    if(rule&&(isYes(value)||isNo(value))){
+      const [,names,codes]=rule;
+      const found=listed(names,displayFields), direct=candidatesOf(...names);
+      if(found.length){
+        if(direct.some(k=>isNo(val(k))))return row([...new Set([...direct,...found.map(f=>f.k)])],found.map(f=>f.v).join('; '),result('partial','Список функций противоречит отдельному полю'));
+        return row([...new Set(found.map(f=>f.k))],found.map(f=>f.v).join('; '),yesMatch(true));
+      }
+      if(direct.length)return present(direct);
+      const icon=iconFor(codes,names);
+      if(icon)return iconRow(icon);
+      // Явное отсутствие термина в списке не доказывает отсутствие функции.
+      return null;
+    }
+  }
+  if(dish){
+    if(key==='дополнительные параметры'){
+      // В списке дополнительных параметров указывается само наличие функции,
+      // а полный/одинарный AquaStop проверяется отдельно в поле уровня защиты.
+      const fields=new Set(),shown=[],missing=[],denied=[],conflicts=[];
+      const inputs=[...new Set(splitFeatures(value))];
+      const featureName=x=>normFeature(x).replace(/a[c]?qua\s*stop/g,'aquastop');
+      const noValue=x=>isNo(x)||/^(?:нет(?:\s|$)|no(?:\s|$)|none(?:\s|$)|отсутствует(?:\s|$)|не предусмотрен[а-я]*(?:\s|$)|без защиты(?:\s|$)|0$)/i.test(clean(x));
+      const unknown=x=>/^(?:[-–—]+|n\/a|не указано|нет данных|нет информации|неизвестно|не уточнено)?$/i.test(clean(x));
+      for(const item of inputs){
+        const n=featureName(item);
+        const leakage=/^(?:система\s+)?(?:защита от протечек(?:\s*\(aquastop\))?|aquastop)$/.test(n);
+        const aliases=leakage?['система защиты от протечек','защита от протечек','защита от протечек (aquastop)','полная защита от протечек','полная защита от протечек (aquastop)','система aquastop','aquastop']:[n];
+        const candidates=keys.filter(k=>aliases.includes(featureName(baseKey(k))));
+        const described=candidates.filter(k=>!unknown(val(k)));
+        const negative=described.filter(k=>noValue(val(k)));
+        const positive=described.filter(k=>!noValue(val(k))&&(leakage||isYes(val(k))));
+        if(positive.length||negative.length){
+          [...positive,...negative].forEach(k=>fields.add(k));
+          shown.push([...positive,...negative].map(k=>clean(k.split(' — ')[0])+' — '+val(k)).join(', '));
+          if(positive.length&&negative.length)conflicts.push(item);
+          else if(negative.length)denied.push(item);
+        }else{
+          candidates.forEach(k=>fields.add(k));
+          if(candidates.length)shown.push(candidates.map(k=>clean(k.split(' — ')[0])+' — '+val(k)).join(', '));
+          missing.push(item);
+        }
+      }
+      if(!fields.size)return null;
+      const explanation=[
+        'Подтверждено '+(inputs.length-missing.length-denied.length-conflicts.length)+' из '+inputs.length,
+        denied.length?'Указано отсутствие: '+denied.join(', '):'',
+        conflicts.length?'Противоречивые данные: '+conflicts.join(', '):'',
+        missing.length?'Не подтверждено: '+missing.join(', '):''
+      ].filter(Boolean).join('. ');
+      const status=denied.length?'diff':missing.length||conflicts.length?'partial':'ok';
+      return row([...fields],shown.join('; '),{...result(status,explanation),...(denied.length||conflicts.length?{}:{unverified:missing}),...(missing.length===inputs.length?{unconfirmed:true}:{})});
+    }
+    if(key==='тип'&&/встраиваем/.test(local)){
+      const k=find('установка','тип установки');if(k&&/встраиваем|интегрирован/i.test(val(k)))return row([k],val(k),result('ok'));
+    }
+    if(key==='вид'&&/полноразмер|узк/.test(local)){
+      const k=find('коммерческая ширина','ширина (см)');
+      if(k&&[45,60].includes(num1(val(k))))return row([k],val(k),equal(/полноразмер/.test(local)?num1(val(k))===60:num1(val(k))===45));
+    }
+    if(key==='загрузка комплектов посуды'){
+      const k=find('количество комплектов посуды','загрузка, комплектов');if(k)return directNumeric(k,'компл.');
+    }
+    if(key==='количество стандартных программ'||key==='количество программ'){
+      const k=find('количество программ');
+      if(k){const off=clean(val(k)), values=nums(off);if(/^\d+(?:\s*\+\s*\d+)*$/.test(off))return row([k],off,equal(num1(value)===values.reduce((a,b)=>a+b,0),'Сумма программ'));}
+    }
+    if(/^(?:количество )?температурн.*режим/.test(key)){
+      const k=find('температура мойки','температуры мойки');
+      if(k){
+        const values=[...new Set(nums(val(k)))].sort((a,b)=>a-b);
+        return row([k],val(k),key.startsWith('количество')?equal(num1(value)===values.length,'Количество разных температур'):numeric([...new Set(nums(value))].sort((a,b)=>a-b),values,'°C'));
+      }
+    }
+    const programAliases={
+      'замачивание':['замачивание'], 'интенсивная':['интенсивная','интенсивный'], 'стекло':['хрусталь','стекло'],
+      'эко':['экономичный','экономичная','eco','эко'], 'eco':['экономичный','экономичная','eco','эко'],
+      'микс':['смешанное','смешанная','микс','mix'], 'mix':['смешанное','смешанная','микс','mix'],
+      'тихая':['тихий','тихая','silent'], 'silent':['тихий','тихая','silent'],
+      'гигиена':['гигиена','hygiene'], 'hygiene':['гигиена','hygiene'],
+      'самоочистка':['программа самоочистки','самоочистка']
+    };
+    const programKey=x=>normFeature(x).replace(/\s*\([^)]*\)$/,'').replace(/\s+\d+(?:[,.]\d+)?\s*(?:°[сc]?|%)?$/i,'').trim();
+    if(programAliases[key]&&(isYes(value)||isNo(value))){
+      const names=programAliases[key];
+      const k=keys.find(k=>!/^опция(?:\s|$)/i.test(normName(k))&&names.includes(programKey(k))&&(isYes(val(k))||isNo(val(k))));
+      if(k)return row([k],k+' — '+val(k),yesMatch(isYes(val(k))));
+      if(key==='стекло'){
+        const option=keys.find(k=>/^(?:опция\s+)+стекло$/i.test(fieldKey(k))&&isYes(val(k)));
+        if(option)return row([option],val(option),result('partial','Подтверждена опция, отдельная программа не указана'));
+      }
+    }
+    if(key==='авто'){
+      const k=keys.find(k=>/^авто\s*\d+\s*°?\s*[-–—]\s*\d+/.test(normName(k)));
+      if(k){if(isNo(val(k)))return row([k],val(k),result('diff'));return row([k],k+' — '+val(k),isYes(value)||isNo(value)?yesMatch(isYes(val(k))):numeric(nums(value),nums(k),'°C'));}
+    }
+    if(key==='быстрая'||key==='быстрая программа'){
+      const entries=keys.filter(k=>/^(?:экспресс|быстрый режим|полная мойка за)\s*\d+/.test(normName(k))&&(isYes(val(k))||isNo(val(k))));
+      if(entries.length){
+        if(isYes(value)||isNo(value))return row(entries,entries.map(k=>k+' — '+val(k)).join('; '),yesMatch(entries.some(k=>isYes(val(k)))));
+        const mins=entries.flatMap(k=>isYes(val(k))?Array.from(k.matchAll(/(\d+)\s*(?:['’′]|минут|мин\b)/gi)).map(m=>Number(m[1])):[]);
+        const requested=nums(value),missing=requested.filter(n=>!mins.includes(n));
+        return row(entries,entries.map(k=>k+' — '+val(k)).join('; '),result(missing.length?'partial':'ok',missing.length?'Не подтверждены минуты: '+missing.join(', '):''));
+      }
+    }
+    if(key==='дисплей'){
+      const k=find('тип дисплея'),color=find('цвет светодиодного дисплея');
+      if(k&&/светодиод|led/.test(local)){
+        if(/светодиод|led/i.test(val(k)))return row([k],val(k),result('ok'));
+        if(/цифров/i.test(val(k))&&color&&!isNo(val(color)))return row([k,color],val(k)+'; '+val(color),result('ok','Светодиодный тип подтверждается отдельным полем цвета дисплея'));
+        return row([k],val(k),result('partial','Тип светодиодов не уточнён'));
+      }
+    }
+    if(key==='функции дисплея'){
+      const k=find('дисплей','функции дисплея');
+      if(k){
+        const off=normName(val(k)), items=splitFeatures(local);
+        const missing=items.filter(x=>/отсроч/.test(x)?!/отсроч|отлож/.test(off):/длительност/.test(x)?!/времени программы|длительност/.test(off):/окончан/.test(x)?!/окончания цикла|до конца|оставш/.test(off):!off.includes(x));
+        return row([k],val(k),result(missing.length?'partial':'ok',missing.length?'Не подтверждено: '+missing.join(', '):''));
+      }
+    }
+    if(key==='индикаторы'){
+      const ks=splitFeatures(local).map(x=>/соли/.test(x)?find('индикатор отсутствия соли'):/ополаскивателя/.test(x)?find('индикатор отсутствия ополаскивателя'):null);
+      const hits=ks.filter(Boolean);if(hits.length)return row(hits,hits.map(k=>k+' — '+val(k)).join('; '),result(hits.some(k=>isNo(val(k)))?'diff':hits.length===ks.length?'ok':'partial'));
+    }
+    if(/^(отсрочка старта|время отсрочки старта|автоматическое споласкивание при отсрочке старта)$/.test(key)){
+      const k=find('отсрочка включения','отсрочка старта');
+      if(k){
+        if(key.startsWith('автоматическое'))return row([k],val(k),/предварительн.*мойк/i.test(val(k))?yesMatch(true):result('partial','Предварительная мойка не уточнена'));
+        if(isYes(value)||isNo(value))return present([k]);
+        const off=nums(val(k)), ours=nums(value);
+        return row([k],val(k),ours.length>1&&off.length===1&&ours.at(-1)===off[0]?result('partial','Максимальная отсрочка совпадает; минимальная не указана'):numeric(ours,off,'ч'));
+      }
+    }
+    if(/^(?:½|1\/2|половинная)\s*загрузк/.test(key)){
+      const k=keys.find(k=>/половинная загрузка|1\/2 загрузки/.test(normName(k)));
+      if(k){
+        if(isNo(val(k)))return row([k],val(k),result('diff'));
+        if(/flexi|флекси/.test(local)){const icon=iconFor(['FLEXIZONE','FLEXYZONE'],['FlexiZone','Flexi Zone','FlyxiZone']);return row([k,...(icon?['Пиктограмма: '+(icon.name||icon.code)]:[])],val(k),icon?result('ok'):result('partial','Половинная загрузка подтверждена; название FlexiZone не уточнено'));}
+        if(isYes(value)||isNo(value))return present([k]);
+      }
+    }
+    if(key==='сушка'){
+      const k=find('система сушки');
+      if(k&&/конденсационн/.test(local)&&/конденсационн/i.test(val(k)))return row([k],val(k),result('ok'));
+    }
+    if(key==='регулировка смягчения воды'){
+      const k=find('смягчитель воды');if(k&&/электрон/.test(local)&&/электрон/i.test(val(k)))return row([k],val(k),result('ok'));
+    }
+    if(/^автоматическое открывание дверц[ыи](?:\s|$)/.test(key)||/^(?:функция\s+|опция\s+)?(?:ассистент сушки|dry\s*[- ]?assist)(?:\s|\(|$)/.test(key)){
+      const drying=find('система сушки','тип сушки'),opening=find('система открывания дверцы','система автоматического открывания дверцы','автоматическое открывание дверцы в конце цикла');
+      const options=keys.filter(k=>/ассистент\s+сушки|dry\s*[- ]?assist/i.test(k)&&!/система сушки/i.test(k));
+      const evidence=[...new Set([drying,opening,...options].filter(Boolean))];
+      if(!evidence.length)return null;
+      const isDryAssist=x=>/ассистент\s+сушки|dry\s*[- ]?assist/i.test(x);
+      const autoOpening=x=>/автоматическ[а-я]*\s+(?:при)?откры(?:ва|т)[а-я]*\s+дверц/i.test(x)||/дверц[а-я]*\s+автоматическ[а-я]*\s+(?:при)?открыва/i.test(x);
+      const negated=x=>isNo(x)||/\bno\s+dry\s*assist|без\s+(?:системы\s+)?(?:автоматическ[а-я]*\s+(?:при)?откры(?:ва|т)|ассистент|dry\s*[- ]?assist)|автоматическ[а-я]*\s+(?:при)?откры(?:ва|т)[а-я]*\s+дверц[а-я]*\s*(?:нет|отсутств)/i.test(x);
+      const explicitlyBranded=isDryAssist(name+' '+value);
+      const explicitNo=isNo(value);
+      const positive=evidence.filter(k=>!negated(val(k))&&(
+        (k===drying||k===opening)&&(autoOpening(val(k))||isDryAssist(val(k)))||
+        (k===opening&&/автоматическ.*открыва/i.test(baseKey(k))&&isYes(val(k)))||
+        options.includes(k)&&(isYes(val(k))||isDryAssist(val(k)))
+      ));
+      const negative=evidence.filter(k=>negated(val(k))&&(k===drying||options.includes(k)||k===opening&&/автоматическ/i.test(baseKey(k))));
+      if(positive.length&&negative.length)return row([...positive,...negative],evidence.map(k=>baseKey(k)+' — '+val(k)).join('; '),{...result('partial','Официальные поля противоречат друг другу'),unconfirmed:true});
+      if(negative.length)return row(negative,negative.map(k=>val(k)).join('; '),equal(explicitNo,'Автоматическое открывание явно отсутствует'));
+      if(positive.length){
+        const branded=positive.some(k=>isDryAssist(k+' '+val(k)));
+        const desc=positive.map(k=>val(k)).join('; ');
+        if(explicitNo)return row(positive,desc,result('diff','Автоматическое открывание подтверждено'));
+        if(explicitlyBranded&&!branded)return row(positive,desc,{...result('partial','Открывание подтверждено; название DryAssist отдельно не указано'),unconfirmed:true});
+        return row(positive,desc,result('ok','Автоматическое открывание в конце цикла'+(branded?' (DryAssist)':'')+' подтверждено'));
+      }
+      return row(evidence,evidence.map(k=>baseKey(k)+' — '+val(k)).join('; '),{...result('partial','Автоматическое открывание в конце цикла не подтверждено'),unconfirmed:true});
+    }
+    if(/аква тест|aquatest|aqua test/.test(key)){
+      const k=find('сенсор чистоты воды','датчик контроля качества воды','датчик чистоты воды');
+      if(k&&(isYes(value)||isNo(value)))return present([k]);
+    }
+    if(/защит.*протечек|a[c]?qua\s*stop/.test(key)){
+      const k=find('система защиты от протечек','защита от протечек','система aquastop','aqua stop','aquastop','acquastop');
+      if(!k)return null;
+      // SMEG определяет одинарный Acquastop как поплавковый датчик в поддоне.
+      // Total Acquastop дополнительно имеет устройство перекрытия заливного шланга.
+      const level=x=>{
+        const n=normName(x);
+        if(isNo(x)||/без защиты|отсутствует/.test(n))return 'none';
+        if(/частичн|одинарн|single|partial|прост(?:ой|ая)\s+a[c]?qua\s*stop/.test(n))return 'partial';
+        if(/полн[а-я]*|total|full/.test(n))return 'full';
+        return '';
+      };
+      const ours=level(value),theirs=level(val(k));
+      if(ours&&theirs)return row([k],val(k),equal(ours===theirs,ours===theirs&&ours==='partial'?'Одинарная защита = частичная (поплавковый датчик)':'Сопоставление уровня защиты'));
+      if(isNo(value)&&isYes(val(k)))return row([k],val(k),result('diff','Наличие защиты подтверждено'));
+      if(isYes(value)&&theirs==='none')return row([k],val(k),result('diff','Защита отсутствует'));
+      if(isYes(value)&&theirs&&theirs!=='none'&&!/^полная защита/.test(key))return row([k],val(k),result('ok','Наличие защиты подтверждено'));
+      if(isYes(value)&&theirs==='full')return row([k],val(k),result('ok','Полная защита подтверждена'));
+      if(isYes(value)&&isYes(val(k))&&!/^полная защита/.test(key))return row([k],val(k),result('ok'));
+      return row([k],val(k),{...result('partial','Уровень защиты от протечек не подтверждён'),unconfirmed:true});
+    }
+    if(key==='материал внутренней камеры'){
+      const k=find('материал чаши','материал внутренней камеры');if(k)return row([k],val(k),compareField(name,value,val(k)));
+    }
+    if(key==='цвет панели управления'){
+      const k=find('цвет фронтальной панели','цвет панели управления');if(k)return row([k],val(k),compareField(name,value,val(k)));
+    }
+    if(key==='система мойки'){
+      const k=find('система мойки','система мытья');
+      if(k){
+        const kind=x=>{
+          const n=normName(x);
+          if(/планетарн|planetarium|planetary/.test(n))return 'planetary';
+          if(/орбитальн|orbital/.test(n))return 'orbital';
+          if(/^стандартн(?:ый|ая|ое|ые)(?:\s+система мойки)?$|^standard(?:\s+wash(?:ing)?\s+system)?$/.test(n))return 'standard';
+          return '';
+        };
+        const a=kind(value),b=kind(val(k));
+        if(a&&b)return row([k],val(k),equal(a===b,a===b?'Тип системы мойки совпадает':'Типы систем мойки различаются'));
+        return row([k],val(k),compareField(name,value,val(k)));
+      }
+    }
+    if(key==='элементы управления'){
+      const k=find('элементы управления','управление','тип управления');
+      if(!k)return null;
+      const physical=x=>{
+        const n=normName(x);
+        if(/сенсор|touch/.test(n))return 'touch';
+        if(/кнопк|кнопочн|push.button/.test(n))return 'button';
+        if(/поворот|rotary/.test(n))return 'rotary';
+        return '';
+      };
+      const a=physical(value),b=physical(val(k));
+      if(normName(value)===normName(val(k)))return row([k],val(k),result('ok'));
+      if(a&&b)return row([k],val(k),equal(a===b,'Сопоставление физических органов управления'));
+      const logical=x=>/электрон/i.test(x)?'electronic':/механическ/i.test(x)?'mechanical':'';
+      const la=logical(value),lb=logical(val(k));
+      if(!a&&!b&&la&&lb)return row([k],val(k),equal(la===lb,'Тип управления'));
+      return row([k],val(k),{...result('partial','Указан тип управления, способ ввода отдельно не подтверждён'),unconfirmed:true});
+    }
+    if(key==='верхний разбрызгиватель'){
+      const k=find('третий верхний разбрызгиватель','верхний разбрызгиватель');if(k&&(isYes(value)||isNo(value)))return present([k]);
+    }
+    if(key==='тип петель'&&/флекси|flexy|flexi/.test(local)){
+      const k=find('петли','тип петель');
+      if(k&&/слайдер|скользящ/i.test(val(k))&&/гибк.*монтаж/i.test(val(k)))return row([k],val(k),result('ok','Скользящее крепление для гибкого монтажа'));
+    }
+    if(key==='балансировка петель'){
+      const k=find('петли');if(k&&/самобалансиров/i.test(val(k)))return row([k],val(k),yesMatch(true));
+    }
+    if(key==='регулируемые ножки'){
+      const k=find('регулируемые по высоте ножки','регулируемые ножки');if(k&&(isYes(value)||isNo(value)))return present([k]);
+    }
+    if(key==='возможность подключения к горячей воде'){
+      const k=find('водоснабжение','подключение к горячей воде');
+      if(k){const temp=val(k).match(/(\d+(?:[.,]\d+)?)\s*°\s*[cс]/i);if(temp)return row([k],val(k),numeric(nums(value),[Number(temp[1].replace(',','.'))],'°C'));if(isYes(value)||isNo(value))return present([k]);}
+    }
+    if(key==='потребление воды'){
+      const k=find('потребление воды [за цикл]','потребление воды [л/цикл]','потребление воды за цикл','потребление воды');
+      if(k)return directNumeric(k,'л/цикл');
+    }
+    if(key==='потребление электроэнергии'){
+      const k=keys.find(k=>/потребление (?:электро)?энергии.*100 циклов/i.test(k));
+      if(k&&/цикл/i.test(name)&&num1(val(k))!==null)return row([k],val(k),equal(Math.abs(num1(value)-num1(val(k))/100)<1e-8,'Пересчёт: '+num1(val(k))/100+' кВт·ч/цикл'));
+      const per=find('потребление электроэнергии за цикл','потребление энергии за цикл');if(per)return directNumeric(per,'кВт·ч/цикл');
+    }
+    if(key==='эталонный цикл'&&/эко|eco/.test(local)){
+      const k=keys.find(k=>/тестовая программа экономичн/i.test(normName(k)));if(k)return row([k],k,result('ok','Эталонная программа Экономичная'));
+    }
+    if(key==='продолжительность эталонного цикла'){
+      const k=find('продолжительность цикла','продолжительность эталонного цикла');
+      if(k){const hm=val(k).match(/(\d+):(\d{2})/);if(hm)return row([k],val(k),numeric(nums(value),[+hm[1]*60 + +hm[2]],'мин'));if(/мин/i.test(val(k)))return directNumeric(k,'мин');}
+    }
+    if(key==='уровень шума'){
+      const k=find('излучение воздушного шума (фаза вращения)','эмиссия воздушного акустического шума','эмиссия воздушного акустического шума (дб)');
+      if(k)return row([k],val(k),numeric(nums(value),nums(val(k)).slice(0,1),'дБ'));
+      const generic=find('уровень шума');
+      if(generic&&/^[<>≥≤]=?/.test(clean(val(generic))))return row([generic],val(generic),result('partial','Категория шума, точное измерение не указано'));
+    }
+    if(key==='подключение к одной фазе'){
+      const k=find('тип подключения');if(k&&/однофазн/i.test(val(k)))return row([k],val(k),yesMatch(true));
+    }
+    if(key==='корзины'&&/ручк|нержавеющ|сер[а-я]*/.test(local)){
+      const color=find('цвет корзин'),handle=find('ручка','ручки корзин');
+      const fields=[color,handle].filter(Boolean);
+      if(fields.length){
+        const off=normName(fields.map(val).join('; ')),missing=[];
+        if(/сер[а-я]*/.test(local)&&!/(?:сер[а-я]*|серебр[а-я]*)/.test(off))missing.push('серый цвет');
+        if(/пластик/.test(local)&&!/пластик/.test(off))missing.push('пластиковые ручки');
+        if(/нержавеющ/.test(local)&&!/нержавеющ/.test(off))missing.push('вставки из нержавеющей стали');
+        return row(fields,fields.map(k=>k+' — '+val(k)).join('; '),{...result(missing.length?'partial':'ok',missing.length?'Не подтверждено: '+missing.join(', '):''),unverified:missing});
+      }
+    }
+    if(key==='верхняя корзина'||key==='нижняя корзина'){
+      const k=find(key),height=key==='верхняя корзина'?find('верхняя корзина, регулируемая по высоте'):null;
+      const fields=[k,height].filter(Boolean);
+      if(fields.length){
+        const off=normName(fields.map(val).join('; ')),items=splitFeatures(local);
+        const antiDrop=key==='нижняя корзина'?iconFor(['BASKET_ANTI_DROP'],['Насадки против капель','Rompi-Goccia']):null;
+        const antiField=key==='нижняя корзина'?find('насадки против капель','система насадок против капель','rompi-goccia'):null;
+        const antiEvidence=antiDrop||antiField&&!isNo(val(antiField));
+        const missing=items.filter(x=>{
+          if(/уровн.*высот|уровн.*регулировк/.test(x))return !(height&&num1(x)===num1(val(height)));
+          if(/фиксированн.*держател/.test(x))return !/фиксированн.*держател/.test(off);
+          if(/регулируем.*держател/.test(x))return !/регулируем.*держател/.test(off);
+          if(/складн.*держател/.test(x))return !(/складн.*(?:полк|держател)/.test(off)&&num1(x)===num1(off));
+          if(/rompi.?goccia|насад.*против капель/.test(x))return !antiEvidence;
+          return !off.includes(x);
+        });
+        const evidence=[...fields,...(antiField?[antiField]:[]),...(antiDrop?['Пиктограмма: Насадки против капель']:[])];
+        const description=fields.map(k=>k+' — '+val(k)).concat(antiEvidence?['Насадки против капель (Rompi-Goccia)']:[]).join('; ');
+        return row(evidence,description,{...result(missing.length?'partial':'ok',missing.length?'Не подтверждено: '+missing.join(', '):''),unverified:missing});
+      }
+    }
+    if(/flexi duo|flexiduo|флекси дуо/.test(key)){
+      const k=keys.find(k=>/flexi duo|flexiduo/i.test(k+' '+val(k)));
+      const icon=iconFor(['FLEXIDUO','FLEXI_DUO'],['FlexiDuo','Flexi Duo']);
+      if(k)return present([k]);
+      if(icon)return iconRow(icon);
+      const count=find('количество корзин');
+      if(count&&num1(val(count))===3)return row([count],val(count),result('partial','Третья корзина подтверждена, модульная конструкция FlexiDuo не указана'));
+      return null;
+    }
+  }
   const cut=find('стандартный вырез');
   if(cut && /^(ширина|глубина) ниши для встраивания$/.test(key)){
     const parts=normName(val(cut)).split(/[xх×]/);
@@ -444,7 +1587,8 @@ function matchOne(name,value,rec,used) {
     const indices=axis>=0?[axis]:[...order(name)].map(x=>'вшг'.indexOf(x));
     const fields=[], mm=[], a=lengthUnit(value)||lengthUnit(name);
     for(const i of indices){
-      const single=find(axes[i]+' изделия',axes[i]+' продукта',axes[i]);
+      const explicit=find(axes[i]+' изделия',axes[i]+' продукта');
+      const single=explicit||((rec.source==='store'&&all)?null:find(axes[i]));
       const k=single||all;
       if(!k) return null;
       const unit=lengthUnit(val(k))||lengthUnit(k)||(k===all && rec.source==='store'?'мм':'');
@@ -504,7 +1648,7 @@ function matchOne(name,value,rec,used) {
     if((sound && /звуков/.test(local) && isNo(val(sound))) || (prog && /отлож|отсроч/.test(local)&&isNo(val(prog))))return row(fields,desc(),result('diff','Функция явно отключена или отсутствует'));
     return row(fields,desc(),{...result(missing.length?'partial':'ok',missing.length?'Нет подтверждения — '+missing.join(', '):''),unverified:missing});
   }
-  const groups=keys.filter(k=>/функции приготовления|^другие функции$|^другие опции$|^режимы приготовления$/i.test(k));
+  const groups=keys.filter(k=>/функции приготовления|^другие функции$|^другие опции$|^режимы приготовления$|^функции на дисплее$/i.test(k));
   const options=groups.flatMap(k=>splitFeatures(val(k)).map(v=>({k,v,n:normName(v)})));
   const match=options.find(o=>[key,...(modes[key]||[])].includes(o.n));
   if(match && isNo(val(find(key))))return row([match.k,find(key)],match.v+' / '+val(find(key)),result('partial','Список режимов противоречит отдельному полю'));
@@ -533,7 +1677,25 @@ function matchOne(name,value,rec,used) {
   }
   const candidates=mappings[key]||[];
   const k=(key==='материал панели конфорок'?find(...candidates):null)||find(key)||find(...candidates)||officialNameFor(name,specs);
-  if(!k)return null;
+  if(!k){
+    // Ищем само значение только в именованных списках функций, а не
+    // произвольным совпадением чисел/«Да» в соседней характеристике.
+    const wanted=splitFeatures(value).filter(x=>x.length>=4&&!isYes(x)&&!isNo(x)&&/[а-яa-z]/i.test(x)&&!/^\d/.test(x));
+    if(wanted.length&&wanted.length===splitFeatures(value).length&&/функци|режим|опци|программ|систем|оснащен|технологи/.test(key)){
+      const hits=wanted.flatMap(v=>listed([v]));
+      const verified=wanted.filter(v=>hits.some(h=>matchFeature(h.v,v)));
+      if(hits.length){
+        const missing=wanted.filter(v=>!verified.includes(v));
+        return row([...new Set(hits.map(h=>h.k))],hits.map(h=>h.v).join('; '),
+          result(missing.length?'partial':'ok',missing.length?'Не подтверждено: '+missing.join(', '):'Значение найдено в тематическом списке функций'));
+      }
+      if(wanted.length===1){
+        const exact=keys.filter(k=>matchFeature(k,wanted[0])&&isYes(val(k)));
+        if(exact.length===1)return row(exact,exact[0]+' — '+val(exact[0]),result('partial','Значение найдено как отдельная функция; соответствие названия требует проверки'));
+      }
+    }
+    return null;
+  }
   const off=val(k), other=normName(off);
   const done=r=>row([k],off,r);
   if(key==='способ установки' && other.split(' или ').includes(local))return done(result('ok'));
@@ -549,13 +1711,16 @@ function matchOne(name,value,rec,used) {
   if(key==='внутреннее освещение' && /галоген/.test(local)&&/галоген/.test(other))return done(result('ok'));
   if(key==='способ подключения' && /электр/.test(local)&&/электр/.test(other))return done(result('ok'));
   if(key==='страна-производитель')return done(equal(local.replace(/\*+$/,'')===other));
+  if(/^(?:вес|масса)(?: нетто| брутто)?$/.test(key)&&nums(value).length===1&&nums(off).length===1){const a=toBase(value+' '+(unitOf(value)||unitOf(name))), b=toBase(off+' '+(unitOf(off)||unitOf(k)));if(a&&b&&a.u&&a.u===b.u)return done(equal(Math.abs(a.n-b.n)<1e-8));}
   if(powerUnit(name)||(/^мощность/.test(key)&&powerUnit(value))){
     const a=powerUnit(value)||powerUnit(name), b=powerUnit(off)||powerUnit(k);
     if(!b)return done(result('partial','Нет единицы мощности'));
     return row([k],off+(powerUnit(off)?'':' '+b),numeric(nums(value).map(n=>scale(n,a)),nums(off).map(n=>scale(n,b)),'Вт'));
   }
   if(['напряжение','частота тока','сила тока','полезный объем'].includes(key)){
-    return done(numeric(nums(value),nums(off),{'напряжение':'В','частота тока':'Гц','сила тока':'А','полезный объем':'л'}[key]));
+    const a=nums(value),b=nums(off),unit={'напряжение':'В','частота тока':'Гц','сила тока':'А','полезный объем':'л'}[key];
+    if(key==='частота тока'&&a.length&&b.length&&a.length!==b.length)return done(result('diff','Указанные диапазоны частоты различаются: '+a.join('–')+' и '+b.join('–')+' Гц'));
+    return done(numeric(a,b,unit));
   }
   if(isYes(off)&&!isYes(value)&&!isNo(value))return done(result('partial','Подтверждено наличие, но не тип'));
   return done(compareField(name,value,off));
@@ -570,7 +1735,7 @@ function compareSpecs(ours,sources,identity){
       if(hit){rows.push(hit);matched.add(name);}
     }
     for(const [name,off] of Object.entries(s.rec.specs)){
-      if(used.has(name) && /функции приготовления|^другие функции$|^другие опции$|^режимы приготовления$/i.test(name)){
+      if(used.has(name) && /функции приготовления|^другие функции$|^другие опции$|^режимы приготовления$|^функции на дисплее$/i.test(name)){
         const unused=splitFeatures(off).filter(v=>!rows.some(r=>r.offSrc===s.rec.name && r.ours && splitFeatures(r.off).includes(v)));
         if(unused.length)rows.push({name,ours:'',off:unused.join('; '),offSrc:s.rec.name,status:'only_off',explain:'Оставшиеся пункты списка'});
       }
@@ -726,8 +1891,8 @@ GM_addStyle(`
 .sg-pop .val,.sg-pop .verdict span{white-space:pre-line;overflow-wrap:anywhere}
 #sg-toast.show{opacity:1;visibility:visible;transform:translateX(-50%)}
 `);
-const stTitle = s => s === 'diff' ? 'Расхождение' : s === 'ok' ? 'Совпадает' : s === 'partial' ? 'Частичное совпадение' : 'Только у нас';
-const stLabel = s => ({ ok: 'совпало', diff: 'расхождение', partial: 'частично', only_off: 'без соответствия у нас', only_ours: 'только у нас' })[s] || s;
+const stTitle = (s,unconfirmed=false) => s === 'diff' ? 'Расхождение' : s === 'ok' ? 'Совпадает' : s === 'partial' ? (unconfirmed?'Не подтверждено':'Частичное совпадение') : 'Только у нас';
+const stLabel = (s,unconfirmed=false) => s==='partial'&&unconfirmed?'не подтверждено':(({ ok: 'совпало', diff: 'расхождение', partial: 'частично', only_off: 'без соответствия у нас', only_ours: 'только у нас' })[s] || s);
 
 const root = document.createElement('div');
 root.id = 'sg-root';
@@ -750,7 +1915,7 @@ function makeInline(rec) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'sg-inline sg-st-' + rec.status;
   b.innerHTML = (SVG[rec.status] || SVG.info) + '<span>оф.</span>';
-  b.title = stTitle(rec.status);
+  b.title = stTitle(rec.status,rec.unconfirmed);
   b.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); showPop(b, rec); };
   return b;
 }
@@ -759,12 +1924,12 @@ function showPop(anchor, rec) {
   const p = document.createElement('div');
   p.className = 'sg-pop sg-scroll';
   const hits=rec.hits||[rec];
-  const title=rec.manual?'Подтверждено вручную':stTitle(rec.status);
+  const title=rec.manual?'Подтверждено вручную':stTitle(rec.status,rec.unconfirmed);
   p.innerHTML='<b>'+esc(rec.name)+'</b><div class="lbl">У нас</div><div class="val">'+esc(rec.ours)+'</div>'+
     SOURCES.map(src=>{
       const hit=hits.find(r=>r.offSrc===src.name);
       if(!hit)return '<div class="lbl">'+esc(src.name)+'</div><div class="val">'+(rec.missing?.includes(src.name)?'Модель не найдена':'Нет сопоставленного поля')+'</div>';
-      const label=hit.manual?'Подтверждено вручную':hit.combined?'Подтверждено по двум источникам':stTitle(hit.status);
+      const label=hit.manual?'Подтверждено вручную':hit.combined?'Подтверждено по двум источникам':stTitle(hit.status,hit.unconfirmed);
       return '<div class="lbl">'+esc(src.name)+'</div><div class="val sg-source-'+hit.status+'">'+esc(hit.off)+
         '<div class="sg-caption">'+esc(label)+'<button type="button" class="sec cp" data-source="'+hits.indexOf(hit)+'">Копировать</button></div>'+
         (hit.explain?'<small>'+esc(hit.reason||hit.explain)+'</small>':'')+'</div>';
@@ -825,7 +1990,7 @@ function renderSource(label, srcRes, rows) {
   const trs = probs.map(r => {
     const i = register(r);
     return '<tr class="' + r.status + '"><td class="f">' + esc(r.name) + '</td><td class="o">' + esc(r.ours || '—') + '</td><td>' + esc(r.off || '—') + '</td>' +
-      '<td class="a"><button class="sg-inline sg-st-' + r.status + '" data-pop="' + i + '" title="' + stTitle(r.status) + '" style="margin:0">' + (SVG[r.status] || SVG.info) + '</button></td></tr>';
+      '<td class="a"><button class="sg-inline sg-st-' + r.status + '" data-pop="' + i + '" title="' + stTitle(r.status,r.unconfirmed) + '" style="margin:0">' + (SVG[r.status] || SVG.info) + '</button></td></tr>';
   }).join('');
   return '<div class="sg-src">' + head +
     '<div class="sg-stats"><div class="sg-chips"><span class="sg-chip diff"><i>расхожд.</i> ' + diffs.length + '</span><span class="sg-chip partial"><i>частично</i> ' + part.length + '</span><span class="sg-chip ok"><i>совпало</i> ' + ok + '</span></div></div>' +
@@ -915,7 +2080,7 @@ function exportCsv() {
   if (!lastReport) return toast('Нет данных');
   const head = ['URL', 'Модель', 'Название', 'Источник', 'Поле', 'У нас', 'Официально', 'Статус', 'Пояснение'];
   const lines = [head.map(csvEsc).join(';')];
-  const push = (url, model, title, r) => lines.push([url, model, title, r.offSrc || '', r.name, r.ours, r.off, stLabel(r.status), r.explain || ''].map(csvEsc).join(';'));
+  const push = (url, model, title, r) => lines.push([url, model, title, r.offSrc || '', r.name, r.ours, r.off, stLabel(r.status,r.unconfirmed), r.explain || ''].map(csvEsc).join(';'));
   if (lastReport.type === 'product') lastReport.rows.forEach(r => push(lastReport.url, lastReport.models.join('+'), lastReport.title, r));
   else lastReport.items.forEach(it => it.rows.forEach(r => push(it.href, it.models.join('+'), it.title, r)));
   const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -1249,4 +2414,4 @@ init();
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "SMEG", "id": "sg", "accent": "#b72232", "ink": "#2a1f1d", "light": false, "legacy": false, "version": "1.3.2", "file": "smeg-spec-cheker.user.js"});
+})({"brand": "SMEG", "id": "sg", "accent": "#b72232", "ink": "#2a1f1d", "light": false, "legacy": false, "version": "1.4.6", "file": "smeg-spec-cheker.user.js"});
