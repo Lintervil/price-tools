@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ASKO: сверка характеристик (russia ↔ official)
 // @namespace    asko-russia.spec-checker
-// @version      2.9.7
-// @description  v2.9.7: Исправлены сопоставления мощности 400 Вт, верхней границы температуры, числа ящиков морозилки и выдвижного деревянного подноса. v2.9.6: Исправлены составные поля предупреждений/контейнеров, числовые параметры и характеристики вакууматора/подогревателя. v2.9.2: Добавлен прямой адрес карточки OCSM8478GG, если поиск ASKO не выдаёт модель. v2.9.1: Исправлено сопоставление освещения духовки: «2 галогенных» распознаётся как двойная галогенная подсветка. v2.9.0: ВОССТАНОВЛЕНО сопоставление программ духовки/стирки/сушки по спискам оф. (токены + точные алиасы), нейтральный статус «нет на оф, не нашёл» вместо красного, подсветка совпавшего пункта списка в попапе. Сохранены правки 2.8.0: пар/накипь/телескопы/освещение духовки.
+// @version      2.10.1
+// @description  v2.10.1: Исправлены сопоставления мощности 400 Вт, верхней границы температуры, числа ящиков морозилки и выдвижного деревянного подноса. v2.9.6: Исправлены составные поля предупреждений/контейнеров, числовые параметры и характеристики вакууматора/подогревателя. v2.9.2: Добавлен прямой адрес карточки OCSM8478GG, если поиск ASKO не выдаёт модель. v2.9.1: Исправлено сопоставление освещения духовки: «2 галогенных» распознаётся как двойная галогенная подсветка. v2.9.0: ВОССТАНОВЛЕНО сопоставление программ духовки/стирки/сушки по спискам оф. (токены + точные алиасы), нейтральный статус «нет на оф, не нашёл» вместо красного, подсветка совпавшего пункта списка в попапе. Сохранены правки 2.8.0: пар/накипь/телескопы/освещение духовки. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @match        https://asko-russia.ru/*
 // @match        https://www.asko-russia.ru/*
@@ -20,7 +20,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const SCRIPT_VERSION = '2.9.7';
+const SCRIPT_VERSION = '2.10.1';
 const OFFICIAL_ORIGIN = 'https://ru.asko.com';
 const GM_FETCH_TIMEOUT = 12000;
 const OVERALL_TIMEOUT = 45000;
@@ -1311,7 +1311,7 @@ setBody('<div class="ak-meta"><b>' + escapeHtml(R.title) + '</b></div><div class
 } else {
 let html = '';
 lastReport.items.forEach(it => {
-html += '<div class="ak-meta" style="margin-top:8px"><b>' + escapeHtml(it.title) + '</b> (' + escapeHtml(it.model) + ')</div>' +
+html += '<div class="ak-meta" style="margin-top:8px" data-ptn-model><b>' + escapeHtml(it.title) + '</b> (' + escapeHtml(it.model) + ')</div>' +
 '<div class="ak-src"><div class="ak-src-head"><span>' + escapeHtml(it.model) + '</span>' + (it.official && it.official.url ? '<a href="' + escapeHtml(it.official.url) + '" target="_blank">открыть оф.</a>' : '') + '</div>' +
 (it.official && it.official.notFound ? '<div style="padding:12px 15px"><div class="ak-warn">Не найдено на оф. сайте</div></div>' : '<div style="padding:13px 15px">' + chipsHtml(it.rows) + '</div>' + rowsTableHtml(it.rows)) + '</div>';
 });
@@ -1435,3 +1435,233 @@ setSt('', 'Сверка ASKO v' + SCRIPT_VERSION);
 }
 init();
 })();
+
+// Автономная навигация Price Tools
+;(function navigate({id,brand,accent,ink,light,legacy}){
+ const tv=id==='tv', ms=id==='ms3', g=id==='gcv', prefix=tv?'':id+(legacy?'-spec-':'-');
+ const root=()=>tv?document.getElementById('pt361-root')?.shadowRoot:document;
+ const all=(d,s)=>Array.from(d.querySelectorAll(s));
+ const make=(tag,cls,t='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=t;return n};
+ function btn(t,click,cls='ptn-btn'){
+   const n=make('button',cls,t);n.type='button';
+   n.onclick=e=>{e.preventDefault();e.stopPropagation();click(n)};return n;
+ }
+ const key=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]/g,'');
+ function label(n){
+   if(!n)return '';
+   const c=n.cloneNode(true);
+   all(c,'button,script,style,svg,.original,.glossary-tooltip,.ks-note,.hasModal,[class$="-status"],[class$="-inline"],[class$="-chip"],.gcv-badge,.gcv-cell-source').forEach(x=>x.remove());
+   return c.textContent.trim().replace(/\s+/g,' ').replace(/:$/,'');
+ }
+ const rowSel='.js-compare-row,.compare-table-block__row,.compare-table__row,.compare-row';
+ const single='.characteristics__row,.spec-row,.char-row,.tech-spec-row,.product-specs li,.props__item';
+ const names='.js-compare-cell-title,.compare-table-block__cell--title,.compare-table__name,.compare-cell--title,.compare-cell-title,.compare-table__cell-title,.characteristics__name,.spec-name,.props__name,th';
+ const cells='.js-compare-cell,.compare-table-block__cell,.compare-table__value,.compare-cell--value,.compare-cell,.compare-table__cell,td';
+ const selector=ms?'#ms3-summary-dialog':'#'+prefix+'panel';
+ function mount(panel,body,scope){
+   panel.dataset.ptn=id;
+   const toggle=scope.querySelector('#'+prefix+'toggle');
+   const css=make('style','ptn-style',`#ak-panel[data-ptn],.ptn-restore{--a:#906431;--t:#f5f7fa;--p:#202830}
+#ak-panel[data-ptn]{box-sizing:border-box!important;overflow:hidden!important;border-radius:17px!important;border:1px solid #82909c55!important;box-shadow:0 18px 62px #0005!important;flex-direction:column!important;font-family:system-ui,Arial,sans-serif!important;max-height:min(86dvh,900px)!important;width:min(790px,calc(100vw - 24px))!important;right:12px!important;}
+#ak-panel[data-ptn].open,#ak-panel[data-ptn]#gcv-panel:not(.gcv-collapsed){display:flex!important}
+#ak-panel[data-ptn].gcv-collapsed{width:auto!important;max-width:96vw!important}
+#ak-panel[data-ptn].gcv-collapsed .ptn-bar,#ak-panel[data-ptn].ptn-down,#ak-panel[data-ptn] .ptn-hidden,#ak-panel[data-ptn] .ptn-bar [hidden]{display:none!important}
+#ak-panel[data-ptn]>:first-child{flex:none!important;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#242629!important;border-bottom:3px solid #906431!important;padding:13px 15px!important;color:white!important}
+#ak-panel[data-ptn]>:first-child :is(b,.logo,.gcv-title,strong,#ms3-summary-counts){color:white!important}
+#ak-panel[data-ptn]>:first-child .logo,#ak-panel[data-ptn] :is(.gcv-run,#kb-run,#kd-run,.omk-run,#run){background:#906431!important;color:white!important;border:none!important;border-radius:9px!important}
+#ak-panel[data-ptn] .ptn-scroll{min-height:0;overflow:auto!important;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#906431 transparent;overflow-wrap:anywhere}
+#ak-panel[data-ptn] .ptn-bar{display:flex;flex-direction:column;flex:none;gap:8px;background:var(--p);padding:10px 12px;color:var(--t);border-bottom:1px solid #8797a538}
+#ak-panel[data-ptn] .ptn-line,#ak-panel[data-ptn] .ptn-links{display:flex;gap:6px;align-items:center;min-width:0;overflow-x:auto;scrollbar-width:thin}
+#ak-panel[data-ptn] .ptn-line{flex-wrap:wrap}
+#ak-panel[data-ptn] .ptn-line strong{margin-right:auto;letter-spacing:.07em;font:700 11px system-ui;color:inherit}
+#ak-panel[data-ptn] button.ptn-btn,#ak-panel[data-ptn] button.ptn-link,#ak-panel[data-ptn] button.ptn-fold,.ptn-restore,.ptn-pop-jump{box-sizing:border-box;cursor:pointer;appearance:none;font:600 12px/1.35 system-ui!important;text-transform:none!important;white-space:nowrap;letter-spacing:normal;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;padding:7px 10px!important;border-radius:8px!important;color:var(--t)!important;background:transparent!important;border:1px solid #8896a664!important;height:auto!important;min-width:0}
+#ak-panel[data-ptn] .ptn-links .ptn-btn{max-width:min(290px,70vw);overflow:hidden;text-overflow:ellipsis;display:block}
+#ak-panel[data-ptn] .ptn-btn:hover,#ak-panel[data-ptn] .ptn-btn[aria-current=true],#ak-panel[data-ptn] button.ptn-link:hover,.ptn-restore,.ptn-pop-jump{background:#906431!important;color:white!important;border-color:transparent!important}
+#ak-panel[data-ptn] button.ptn-link{display:flex;margin-top:6px;gap:4px;padding:4px 7px!important;font-size:11px!important;color:#d6e5f1!important}
+#ak-panel[data-ptn] button.ptn-fold{display:flex;width:100%;margin:12px 0 6px;justify-content:space-between;text-align:left;white-space:normal;background:var(--p)!important;border-left:4px solid #906431!important;padding:12px!important;font-size:14px!important}
+#ak-panel[data-ptn] .ptn-fold:after{content:'−';margin-left:8px;font-size:18px}
+#ak-panel[data-ptn] .ptn-fold[aria-expanded=false]:after{content:'+'}
+#ak-panel[data-ptn] .ptn-model-select{font:500 12px system-ui!important;max-width:100%;width:100%;height:32px!important;box-sizing:border-box;color:var(--t)!important;background:var(--p)!important;border:1px solid #8797a55c!important;padding:4px 8px;border-radius:7px}
+.ptn-restore{position:fixed;right:14px;bottom:16px;z-index:2147483647;pointer-events:auto;box-shadow:0 6px 24px #0004;padding:12px 18px!important}
+.ptn-pop-jump{margin:8px 0}
+#ak-panel[data-ptn] table{overflow-wrap:anywhere}
+#ak-panel[data-ptn] .gcv-list{max-height:none!important}
+#ak-panel[data-ptn] .ptn-gcell{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px;border-bottom:1px solid #cad4df}
+#ak-panel[data-ptn] .ptn-gcell small{display:block;color:#546476}
+@media(max-width:600px),(max-height:520px){#ak-panel[data-ptn] .ptn-line strong{display:none}#ak-panel[data-ptn] .ptn-line{flex-wrap:nowrap}#ak-panel[data-ptn] .ptn-bar{gap:4px;padding:6px}#ak-panel[data-ptn] .ptn-fold{font-size:12px!important}#ak-panel[data-ptn] .ptn-scroll{padding:7px!important}#ak-panel[data-ptn]>:first-child{padding:7px!important;max-height:22dvh;overflow:auto}#ak-panel[data-ptn] .ptn-scroll table{min-width:480px}}
+
+#ak-panel[data-ptn] .ptn-model-select{display:none}
+#ak-panel[data-ptn] .ptn-links .ptn-btn{max-width:calc((100% - 18px)/4);min-width:min(100%,140px)}
+#ak-panel[data-ptn] .ptn-links .ptn-btn:focus-visible,#ak-panel[data-ptn] .ptn-btn:focus-visible{outline:2px solid #906431;outline-offset:-2px}
+@media(max-width:680px){#ak-panel[data-ptn] .ptn-model-select{display:block}#ak-panel[data-ptn] .ptn-model-select+.ptn-links{display:none}}
+
+#ak-panel[data-ptn] .ptn-links{position:relative}
+#ak-panel[data-ptn] .ptn-scroll{scroll-padding-top:8px}
+#ak-panel[data-ptn] .ptn-model-select:focus-visible{outline:2px solid #906431}
+#ak-panel[data-ptn] .ptn-line .ptn-btn:last-child{margin-left:auto}
+#ak-panel[data-ptn] .ptn-fold:hover{border-color:#906431!important}
+#ak-panel[data-ptn] .ptn-scroll[class*="ptn-scroll"] table{font-variant-numeric:tabular-nums}
+`);
+   (tv?scope:document.head).append(css);
+   body.classList.add('ptn-scroll');
+   const bar=make('div','ptn-bar');body.before(bar);
+   let groups=[],active=0,entries=[],restore,rememberTop=0;
+   const folded=new Map();
+   function minimize(){
+     if(restore)return;
+     rememberTop=body.scrollTop;
+     if(ms){if(panel.open)panel.close()}else panel.classList.add('ptn-down');
+     toggle?.style.setProperty('display','none','important');
+     restore=btn('↑ Вернуться к сверке · '+brand,back,'ptn-restore');
+     (tv?scope:document.body).append(restore);
+   }
+   function back(){
+     if(!restore)return;
+     restore.remove();restore=null;
+     panel.classList.remove('ptn-down');toggle?.style.removeProperty('display');
+     if(ms&&!panel.open)panel.showModal();
+     body.scrollTop=rememberTop;
+   }
+   if(ms)panel.addEventListener('toggle',()=>{if(panel.open&&restore)back()});
+   function jump(node){
+     if(!node?.isConnected){alert('Строка изменилась. Запустите сверку заново.');return}
+     for(let n=node;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;
+     const slide=node.closest('.swiper-slide,.subslide-compare'),swiper=slide?.closest('.swiper,.swiper-container')?.swiper;
+     if(swiper?.slideTo&&swiper.slides){const i=[...swiper.slides].indexOf(slide);if(i>=0)swiper.slideTo(i,0)}
+     if(!node.getClientRects().length){alert('Строка скрыта. Откройте характеристики или отключите «Только отличия» на сайте.');return}
+     scope.querySelector('#modal.open')?.classList.remove('open');
+     all(document,'.'+id+'-pop,.gcv-popover').forEach(n=>n.remove());
+     if(ms?panel.open:g?!panel.classList.contains("gcv-collapsed"):panel.classList.contains("open"))minimize();
+     requestAnimationFrame(()=>{
+       node.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+       node.animate?.([{outline:'3px solid '+accent,backgroundColor:accent+'33'},{outline:'3px solid '+accent,offset:.75},{outline:'3px solid transparent'}],2800);
+     });
+   }
+   if(tv)panel.ptnDetail=node=>scope.querySelector('#modalBody').prepend(btn('↗ К характеристике',()=>jump(node),'ptn-pop-jump'));
+   function collect(){
+     if(tv&&panel.ptnFields?.some(x=>x.length))return panel.ptnFields;
+     if(ms&&panel.ptnProducts?.length)return panel.ptnProducts.map(p=>[...p.cellMap].map(([name,node])=>({name,node})));
+     const result=[];let rows=all(document,rowSel);
+     if(!rows.length)rows=all(document,single);
+     if(!rows.length&&location.pathname.includes('/compare/'))rows=all(document,'main table tr').filter(r=>!panel.contains(r)&&r.cells.length>1);
+     for(const row of rows){
+       const title=row.querySelector(names)||row.firstElementChild,name=label(title);
+       if(!name)continue;
+       const targets=row.matches(single)?[row]:all(row,cells).filter(c=>c!==title&&!c.contains(title)&&!title.contains(c)&&!c.closest('.swiper-slide-duplicate'));
+       targets.forEach((node,i)=>(result[i]??=[]).push({name,node,alias:node.dataset.ptnAlias||row.dataset.ptnAlias}));
+     }
+     return result;
+   }
+   function attach(cell,node,name){
+     if(!node||cell.querySelector('.ptn-link'))return;
+     const b=btn('↗ На сайте',()=>jump(node),'ptn-link');
+     b.title='Перейти к строке «'+name+'»';cell.append(b);
+   }
+   function decorate(container,i){
+     const targets=new Map();
+     for(const x of entries[i]||[])for(const s of [x.name,x.alias])if(s&&!targets.has(key(s)))targets.set(key(s),x.node);
+     all(container,'tbody tr').forEach(tr=>{
+       if(!tr.cells||tr.cells.length<2||tr.classList.contains('ms3-summary-row--only-official'))return;
+       const c=tr.cells[0],name=tr.dataset.ptnField||label(c);
+       attach(c,tr.ptnTarget||targets.get(key(name)),name);
+     });
+     all(container,'.sg-more > div > b').forEach(b=>{
+       if(b.parentNode.querySelector('small'))attach(b.parentNode,targets.get(key(b.textContent)),b.textContent);
+     });
+   }
+   scope.addEventListener('click',e=>{
+     const row=e.target.closest('tr,.characteristics__row,.js-compare-row,.sg-more > div,.js-comparison-table-block-cell,.js-comparison-cell');
+     if(!row)return;
+     const link=row.querySelector('.ptn-link'),target=panel.contains(row)?null:e.target.closest(cells)||row;
+     if(!link&&!target)return;
+     setTimeout(()=>{
+       const pop=scope.querySelector(tv?'#modal.open #modalBody':g?'.gcv-popover':'.'+id+'-pop');
+       if(pop&&!pop.querySelector('.ptn-pop-jump'))pop.prepend(btn('↗ К характеристике',()=>link?link.click():jump(target),'ptn-pop-jump'));
+     },0);
+   },true);
+   function focusModel(i){
+     active=i;
+     groups.forEach((group,j)=>group.tab?.setAttribute('aria-current',String(i===j)));
+     const activeTab=groups[i]?.tab;
+     if(activeTab){
+       const strip=activeTab.parentNode;
+       if(activeTab.offsetLeft+activeTab.offsetWidth>strip.scrollLeft+strip.clientWidth||activeTab.offsetLeft<strip.scrollLeft)
+         strip.scrollLeft=activeTab.offsetLeft-(strip.clientWidth-activeTab.offsetWidth)/2;
+     }
+   }
+   function fold(group,closed){
+     folded.set(group.key,closed);
+     group.head.setAttribute('aria-expanded',String(!closed));
+     group.nodes.forEach(n=>n.classList.toggle('ptn-hidden',closed));
+   }
+   function update(){
+     observer.disconnect();
+     try{
+       const top=body.scrollTop, left=bar.querySelector('.ptn-links')?.scrollLeft||0;
+       all(body,".ptn-fold").forEach(n=>n.remove());
+       entries=collect();
+       groups=[];
+       const children=[...(g?body.querySelector(".gcv-output"):body).children];
+       for(const n of children){
+         if(n.hasAttribute('data-ptn-model')){
+           const name=n.dataset.ptnModel||label(n)||'Товар '+(groups.length+1);
+           const i=groups.length;
+           const group={key:i+name,name,nodes:[]};
+           const head=btn((i+1)+'. '+name,()=>{fold(group,head.getAttribute('aria-expanded')==='true');focusModel(i)},'ptn-fold');
+           group.head=head;n.before(head);groups.push(group);
+           if(!n.dataset.ptnModel){n.classList.add('ptn-hidden');continue}
+         }
+         if(groups.length&&!n.matches('[class$="-actions"],[data-ptn-end]'))groups.at(-1).nodes.push(n);
+       }
+       if(ms)active=panel.ptnIndex||0;
+       else if(active>=groups.length)active=0;
+       const line=make('div','ptn-line'),links=make('div','ptn-links');
+       bar.replaceChildren(line,links);
+       line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
+       if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
+       if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
+       line.append(btn('− Свернуть окно',minimize));
+       if(ms&&panel.ptnProducts?.length){
+         groups=panel.ptnProducts.map((p,i)=>{
+           const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
+           links.append(tab);return {tab};
+         });
+       }else groups.forEach((group,i)=>{
+         const short=group.name.length>31?'…'+group.name.slice(-28):group.name;
+         const tab=btn((i+1)+'. '+short,()=>{
+           fold(group,false);focusModel(i);
+           body.scrollTop+=group.head.getBoundingClientRect().top-body.getBoundingClientRect().top-6;
+         });
+         tab.title=group.name;links.append(tab);group.tab=tab;
+         fold(group,!!folded.get(group.key));
+         group.nodes.forEach(n=>{decorate(n,i);all(n,".ptn-gcell").forEach(c=>attach(c,c.ptnTarget,label(c))) });
+       });
+       if(!groups.length||ms)decorate(body,active);
+       links.hidden=!groups.length;
+       if(groups.length>1){
+         const picker=make('select','ptn-model-select');
+         picker.setAttribute('aria-label','Перейти к товару');
+         picker.add(new Option('Все товары ('+groups.length+')',''));
+         groups.forEach((group,i)=>picker.add(new Option(group.tab.textContent,String(i))));
+         picker.onchange=()=>{if(picker.value!=='')groups[+picker.value].tab.click();picker.value=''};
+         links.before(picker);
+       }
+       focusModel(active);
+       body.scrollTop=top;links.scrollLeft=left;
+     }finally{observer.observe(ms?body.querySelector('tbody'):g?body.querySelector('.gcv-output'):body,{childList:true})}
+   }
+   const observer=new MutationObserver(update);
+   update();
+ }
+ function check(){
+   const scope=root(),panel=scope?.querySelector(selector);
+   const body=panel?.querySelector(ms?'.ms3-summary-table-wrap':g?'.gcv-body':tv?'#content':'#'+prefix+'body');
+   if(!body)return false;
+   if(!panel.dataset.ptn)mount(panel,body,scope);
+   return true;
+ }
+ if(!check()){
+   const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
+   watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
+ }
+})({"brand": "ASKO", "id": "ak", "accent": "#906431", "ink": "#242629", "light": false, "legacy": false, "version": "2.10.1", "file": "asko-russia-spec-checker.user.js"});
