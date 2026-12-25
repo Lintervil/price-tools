@@ -621,41 +621,10 @@
       *, *::before, *::after { transition: none !important; animation: none !important; }
       .script-card:hover, .btn-install:hover, .btn-guide:hover { transform: none; }
     }
-  .pt-release{display:grid;grid-template-columns:1fr 1.05fr;gap:26px;align-items:center;padding:clamp(16px,3vw,30px);margin-bottom:26px;border-radius:20px;border:1px solid #594132;background:radial-gradient(ellipse at top left,#432d20,transparent 65%),#24201e}
-.pt-new{font:800 11px/1.5 system-ui;letter-spacing:.08em;color:#271911;background:#ffb077;border-radius:6px;padding:4px 8px;display:inline-block}
-.pt-intro small{color:#e2bfaa;margin-left:6px}
-.pt-intro h2{color:#fff3ec;font-size:clamp(23px,3vw,32px);line-height:1.15;margin:15px 0 10px}
-.pt-intro p{font-size:15px;color:#dfcfc6}
-.pt-release button,.pt-controls a{appearance:none;cursor:pointer;font:600 13px/1.4 system-ui;background:#382e29;border:1px solid #634739;color:#ffbe90;border-radius:8px;padding:7px 10px;text-decoration:none}
-.pt-release button:hover,.pt-controls a:hover,.pt-demo [aria-pressed=true]{background:#ffb477;color:#221b17}
-.pt-demo{border-radius:14px;background:#171516;box-shadow:0 10px 24px #0003;padding:16px;font-size:13px;border:1px solid #493932;min-width:0}
-.pt-controls,.pt-top,.pt-switch,.pt-result span,.pt-shop span{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.pt-controls{margin-top:16px}.pt-top,.pt-result span,.pt-shop span{justify-content:space-between}
-.pt-top{font-weight:bold}.pt-switch{margin:9px 0}
-.pt-demo button{font-size:12px;padding:5px 8px}
-.pt-sample{min-height:130px}
-.pt-result,.pt-shop{border:1px solid #463832;background:#26201e;border-radius:9px;margin:6px 0;padding:9px 12px}
-.pt-result b:after{content:'＋';float:right}
-.pt-result span{overflow:hidden;max-height:0;opacity:0;transition:.35s}
-[data-step="0"] .pt-result:first-child span,[data-step="2"] .pt-result:nth-child(2) span{max-height:70px;margin-top:8px;opacity:1}
-[data-step="0"] .pt-result:first-child b:after,[data-step="2"] .pt-result:nth-child(2) b:after{content:'−'}
-.pt-shop,[data-step="3"] .pt-result{display:none}
-[data-step="3"] .pt-shop{display:block}
-.pt-shop span{background:#214036;color:#a6f1c8;padding:7px 10px;border-radius:5px;margin:9px 0}
-#pt-caption{color:#ffc7a6}
-@media(max-width:740px){.pt-release{grid-template-columns:1fr;gap:15px}.pt-demo{padding:10px}.pt-intro p{font-size:14px}}
-@media(prefers-reduced-motion:reduce){.pt-result span{transition:none}}
-.pt-demo{position:relative;overflow:hidden}
-.pt-pointer{position:absolute;left:0;top:0;width:23px;height:29px;pointer-events:none;filter:drop-shadow(0 2px 3px #000b);transition:transform .65s cubic-bezier(.25,.68,.34,1);z-index:2}
-.pt-pointer[hidden]{display:none}
-.pt-demo button.pt-target{animation:pt-tap 3s ease-out}
-@keyframes pt-tap{0%,55%{box-shadow:0 0 0 0 #ffbb8000}75%,92%{box-shadow:0 0 0 4px #ffbb8050;border-color:#ffc997}100%{box-shadow:0 0 0 1px #ffbb8050}}
-.pt-shop span{animation:pt-mark .65s ease-out}
-@keyframes pt-mark{from{transform:translateY(7px);background:#378264}}
-.pt-sample{min-height:145px}
-.pt-result span{visibility:hidden}
-[data-step="0"] .pt-result:first-child span,[data-step="2"] .pt-result:nth-child(2) span{visibility:visible}
-@media(prefers-reduced-motion:reduce){.pt-demo *{transition:none!important;animation:none!important}}
+    .pt-release{padding:16px 20px;margin-bottom:26px;border-radius:14px;border:1px solid #594132;background:#24201e}
+    .pt-new{font:800 11px/1.5 system-ui;letter-spacing:.08em;color:#271911;background:#ffb077;border-radius:6px;padding:4px 8px;display:inline-block}
+    .pt-release small{color:#e2bfaa;margin-left:6px}
+    .pt-release p{margin:8px 0 0;font-size:14px;color:#dfcfc6}
 </style>
 </head>
 <body>
@@ -672,58 +641,10 @@
       <div class="instruction-note">Для работы каталога (поиск, фильтры, инструкции) включите JavaScript в браузере.</div>
     </noscript>
 
-<section class="pt-release" aria-label="Обновление сверки">
-  <div class="pt-intro">
-    <span class="pt-new" lang="en">NEW</span> <small>25 декабря · 11 обновлений</small>
-    <h2>Сразу к нужной модели</h2>
-    <p>Выберите товар вверху отчёта. Нажмите «На сайте», чтобы увидеть нужную строку. Кнопка возврата сохранит место в отчёте.</p>
-    <div class="pt-controls"><button id="pt-play" type="button">Пауза</button><a href="#scriptsGrid">К обновлениям ↓</a></div>
-  </div>
-  <div class="pt-demo">
-    <svg aria-hidden="true" hidden class="pt-pointer" viewBox="0 0 24 30"><path d="M2 2L21 16H13L18 26L13 28L8 18L2 24Z" fill="#fff" stroke="#1b1310" stroke-width="1.7" stroke-linejoin="round"/></svg>
-    <div class="pt-top"><span>Пример сверки</span><button type="button" data-scene="1">Свернуть все</button></div>
-    <div class="pt-switch"><button type="button" data-scene="0">1 · SI2641D</button><button type="button" data-scene="2">2 · SOP6102TG</button></div>
-    <div class="pt-sample">
-      <div class="pt-result"><b>Панель SI2641D</b><span>Высота · 5,2 см</span></div>
-      <div class="pt-result"><b>Духовка SOP6102TG</b><span>Глубина · 57,1 см <button type="button" data-scene="3">↗ На сайте</button></span></div>
-      <div class="pt-shop"><b>Характеристики SOP6102TG</b><span>Глубина, см <strong>57,1</strong></span><button type="button" data-scene="2">↑ Вернуться к сверке</button></div>
-    </div>
-    <div id="pt-caption"></div>
-  </div>
-</section>
-<script>
-(()=>{
- const root=document.querySelector('.pt-demo'),play=document.getElementById('pt-play');
- const pointer=root.querySelector('.pt-pointer');
- let step=0,timer,move;
- const labels=['01 · Сверните все модели','02 · Выберите второй товар','03 · Перейдите к строке «Глубина»','04 · Вернитесь к результатам','05 · Сверка открыта на прежнем месте'];
- const targets=['.pt-top button','.pt-switch button:last-child','.pt-result button','.pt-shop button','.pt-switch button:first-child'];
- function point(){
-   if(!timer)return;
-   const target=root.querySelector(targets[step]),box=target.getBoundingClientRect(),base=root.getBoundingClientRect();
-   pointer.style.transform='translate('+(box.right-base.left-12)+'px,'+(box.bottom-base.top-9)+'px)';
-   target.classList.add('pt-target');
- }
- function show(i){
-   clearTimeout(move);
-   root.querySelector('.pt-target')?.classList.remove('pt-target');
-   step=i;const scene=i===4?2:i;root.dataset.step=scene;
-   document.getElementById('pt-caption').textContent=labels[i];
-   root.querySelectorAll('.pt-switch button').forEach((b,j)=>b.setAttribute('aria-pressed',String(j===0?scene===0:scene===2)));
-   if(timer)move=setTimeout(point,410);
- }
- function run(on){
-   clearInterval(timer);timer=on?setInterval(()=>show((step+1)%5),3200):null;
-   pointer.toggleAttribute('hidden',!on);
-   play.textContent=on?'Ⅱ Пауза':'▷ Смотреть пример';
-   show(step);
- }
- root.querySelectorAll('[data-scene]').forEach(b=>b.onclick=()=>{run(false);show(b.closest('.pt-shop')?4:+b.dataset.scene)});
- play.onclick=()=>run(!timer);
- window.addEventListener('resize',point);
- run(!matchMedia('(prefers-reduced-motion: reduce)').matches);
-})();
-</script>
+    <section class="pt-release" aria-label="Обновление сверки">
+      <span class="pt-new" lang="en">NEW</span> <small>25 декабря · 11 обновлений</small>
+      <p>Навигация по моделям, сворачивание блоков и переход к характеристикам на сайте с возвратом в отчёт.</p>
+    </section>
 
     <!-- Инструкция по установке -->
     <section class="instruction-card">
