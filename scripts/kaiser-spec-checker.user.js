@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kaiser: сверка характеристик (kaiser-store ↔ kaiser.ru & kaiser-olan.de)
 // @namespace    kaiser-store.spec-checker
-// @version      2.9.1
+// @version      2.9.2
 // @description  Сверка в стиле kaiser-store.ru: спец.режимы по тексту описания, перевод DE, конфорки по точной позиции, инфракрасная=электрическая, объёмы камер отдельно, DOMINO по ширине, мм/см, цвет/модель, CSV, ручной URL Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @match        https://kaiser-store.ru/*
@@ -26,7 +26,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const SCRIPT_VERSION = '2.9.1';
+const SCRIPT_VERSION = '2.9.2';
 const RU_ORIGIN = 'https://kaiser.ru';
 const DE_ORIGIN = 'https://kaiser-olan.de';
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -1481,16 +1481,15 @@ async function runNow() { $('ks-panel').classList.add('open'); if (isComparePage
 #ks-panel[data-ptn] .ptn-line,#ks-panel[data-ptn] .ptn-links{display:flex;gap:6px;align-items:center;min-width:0;overflow-x:auto;scrollbar-width:thin}
 #ks-panel[data-ptn] .ptn-line{flex-wrap:wrap}
 #ks-panel[data-ptn] .ptn-line strong{margin-right:auto;letter-spacing:.07em;font:700 11px system-ui;color:inherit}
-#ks-panel[data-ptn] button.ptn-btn,#ks-panel[data-ptn] button.ptn-link,#ks-panel[data-ptn] button.ptn-fold,.ptn-restore,.ptn-pop-jump{box-sizing:border-box;cursor:pointer;appearance:none;font:600 12px/1.35 system-ui!important;text-transform:none!important;white-space:nowrap;letter-spacing:normal;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;padding:7px 10px!important;border-radius:8px!important;color:var(--t)!important;background:transparent!important;border:1px solid #8896a664!important;height:auto!important;min-width:0}
+#ks-panel[data-ptn] button.ptn-btn,#ks-panel[data-ptn] button.ptn-link,#ks-panel[data-ptn] button.ptn-fold,.ptn-restore{box-sizing:border-box;cursor:pointer;appearance:none;font:600 12px/1.35 system-ui!important;text-transform:none!important;white-space:nowrap;letter-spacing:normal;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;padding:7px 10px!important;border-radius:8px!important;color:var(--t)!important;background:transparent!important;border:1px solid #8896a664!important;height:auto!important;min-width:0}
 #ks-panel[data-ptn] .ptn-links .ptn-btn{max-width:min(290px,70vw);overflow:hidden;text-overflow:ellipsis;display:block}
-#ks-panel[data-ptn] .ptn-btn:hover,#ks-panel[data-ptn] .ptn-btn[aria-current=true],#ks-panel[data-ptn] button.ptn-link:hover,.ptn-restore,.ptn-pop-jump{background:#976528!important;color:white!important;border-color:transparent!important}
+#ks-panel[data-ptn] .ptn-btn:hover,#ks-panel[data-ptn] .ptn-btn[aria-current=true],#ks-panel[data-ptn] button.ptn-link:hover,.ptn-restore{background:#976528!important;color:white!important;border-color:transparent!important}
 #ks-panel[data-ptn] button.ptn-link{display:flex;margin-top:6px;gap:4px;padding:4px 7px!important;font-size:11px!important;color:#d6e5f1!important}
 #ks-panel[data-ptn] button.ptn-fold{display:flex;width:100%;margin:12px 0 6px;justify-content:space-between;text-align:left;white-space:normal;background:var(--p)!important;border-left:4px solid #976528!important;padding:12px!important;font-size:14px!important}
 #ks-panel[data-ptn] .ptn-fold:after{content:'−';margin-left:8px;font-size:18px}
 #ks-panel[data-ptn] .ptn-fold[aria-expanded=false]:after{content:'+'}
 #ks-panel[data-ptn] .ptn-model-select{font:500 12px system-ui!important;max-width:100%;width:100%;height:32px!important;box-sizing:border-box;color:var(--t)!important;background:var(--p)!important;border:1px solid #8797a55c!important;padding:4px 8px;border-radius:7px}
 .ptn-restore{position:fixed;right:14px;bottom:16px;z-index:2147483647;pointer-events:auto;box-shadow:0 6px 24px #0004;padding:12px 18px!important}
-.ptn-pop-jump{margin:8px 0}
 #ks-panel[data-ptn] table{overflow-wrap:anywhere}
 #ks-panel[data-ptn] .gcv-list{max-height:none!important}
 #ks-panel[data-ptn] .ptn-gcell{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px;border-bottom:1px solid #cad4df}
@@ -1544,7 +1543,6 @@ async function runNow() { $('ks-panel').classList.add('open'); if (isComparePage
        node.animate?.([{outline:'3px solid '+accent,backgroundColor:accent+'33'},{outline:'3px solid '+accent,offset:.75},{outline:'3px solid transparent'}],2800);
      });
    }
-   if(tv)panel.ptnDetail=node=>scope.querySelector('#modalBody').prepend(btn('↗ К характеристике',()=>jump(node),'ptn-pop-jump'));
    function collect(){
      if(tv&&panel.ptnFields?.some(x=>x.length))return panel.ptnFields;
      if(ms&&panel.ptnProducts?.length)return panel.ptnProducts.map(p=>[...p.cellMap].map(([name,node])=>({name,node})));
@@ -1576,16 +1574,6 @@ async function runNow() { $('ks-panel').classList.add('open'); if (isComparePage
        if(b.parentNode.querySelector('small'))attach(b.parentNode,targets.get(key(b.textContent)),b.textContent);
      });
    }
-   scope.addEventListener('click',e=>{
-     const row=e.target.closest('tr,.characteristics__row,.js-compare-row,.sg-more > div,.js-comparison-table-block-cell,.js-comparison-cell');
-     if(!row)return;
-     const link=row.querySelector('.ptn-link'),target=panel.contains(row)?null:e.target.closest(cells)||row;
-     if(!link&&!target)return;
-     setTimeout(()=>{
-       const pop=scope.querySelector(tv?'#modal.open #modalBody':g?'.gcv-popover':'.'+id+'-pop');
-       if(pop&&!pop.querySelector('.ptn-pop-jump'))pop.prepend(btn('↗ К характеристике',()=>link?link.click():jump(target),'ptn-pop-jump'));
-     },0);
-   },true);
    function focusModel(i){
      active=i;
      groups.forEach((group,j)=>group.tab?.setAttribute('aria-current',String(i===j)));
@@ -1671,4 +1659,4 @@ async function runNow() { $('ks-panel').classList.add('open'); if (isComparePage
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Kaiser", "id": "ks", "accent": "#976528", "ink": "#2a2420", "light": false, "legacy": false, "version": "2.9.1", "file": "kaiser-spec-checker.user.js"});
+})({"brand": "Kaiser", "id": "ks", "accent": "#976528", "ink": "#2a2420", "light": false, "legacy": false, "version": "2.9.2", "file": "kaiser-spec-checker.user.js"});
