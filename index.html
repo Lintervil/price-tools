@@ -623,7 +623,7 @@
     }
     .pt-release{padding:16px 20px;margin-bottom:26px;border-radius:14px;border:1px solid #594132;background:#24201e}
     .pt-new{font:800 11px/1.5 system-ui;letter-spacing:.08em;color:#271911;background:#ffb077;border-radius:6px;padding:4px 8px;display:inline-block}
-    .pt-release small{color:#e2bfaa;margin-left:6px}
+    .pt-updated{letter-spacing:0;color:#e3f3e9;background:#275b45}
     .pt-release p{margin:8px 0 0;font-size:14px;color:#dfcfc6}
 </style>
 </head>
@@ -641,11 +641,7 @@
       <div class="instruction-note">Для работы каталога (поиск, фильтры, инструкции) включите JavaScript в браузере.</div>
     </noscript>
 
-    <section class="pt-release" aria-label="Обновление сверки">
-      <span class="pt-new" lang="en">NEW</span> <small>25 декабря · 11 обновлений</small>
-      <p>Навигация по моделям, сворачивание блоков и переход к характеристикам на сайте с возвратом в отчёт.</p>
-    </section>
-
+    
     <!-- Инструкция по установке -->
     <section class="instruction-card">
       <div class="instruction-title">
@@ -757,7 +753,7 @@
         id: 'philips-tv-spec', cat: 'spec',
         title: 'Philips-TV: Сверка характеристик',
         domain: 'philips-tv.ru ↔ Philips, Samsung, LG, TCL',
-        version: '4.3.4', updated: '28.12.2026', fresh: true,
+        version: '4.3.5', updated: '28.12.2026', fresh: 'updated',
         installUrl: 'https://raw.githubusercontent.com/Lintervil/price-tools/main/scripts/Philips-cpec-checker.user.js',
         url: './scripts/Philips-cpec-checker.user.js',
         desc: 'Сверка телевизоров с официальными характеристиками. В редакторе Битрикса: якоря к полям, сравнение значений, копирование и отметки проверки.',
@@ -778,7 +774,7 @@
         id: 'maunfeld-spec', cat: 'spec',
         title: 'Maunfeld: Сверка характеристик',
         domain: 'maunfeld-home.ru ↔ maunfeld.ru',
-        version: '1.7.2', updated: '25.12.2026', fresh: true,
+        version: '1.7.3', updated: '28.12.2026', fresh: 'updated',
         url: './scripts/maunfeld-spec-checker.user.js',
         desc: 'Фоновая сверка характеристик товаров каталога с официальным сайтом Maunfeld, подсветка расхождений и быстрый просмотр параметров.',
         keywords: 'maunfeld maunfeld-home сверка характеристик спецификации сравнение параметров official home',
@@ -797,7 +793,7 @@
         id: 'gorenje-spec', cat: 'spec',
         title: 'Gorenje: Сверка характеристик',
         domain: 'gorenje-ru.ru ↔ ru.gorenje.com',
-        version: '1.9.3', updated: '25.12.2026', fresh: true,
+        version: '1.9.4', updated: '28.12.2026', fresh: 'updated',
         url: './scripts/gorenje-spec-checker.user.js',
         desc: 'Сверка параметров в карточках и на страницах сравнения с официальным сайтом Gorenje, поиск скрытых параметров в текстах преимуществ и валидация габаритов.',
         keywords: 'gorenje gorenje-ru ru.gorenje.com горенье сверка характеристик сравнение параметров official spec checker',
@@ -818,7 +814,7 @@
         id: 'korting-spec', cat: 'spec',
         title: 'Korting: Сверка характеристик',
         domain: 'korting-dealer.ru ↔ korting.ru',
-        version: '1.5.2', updated: '25.12.2026', fresh: true,
+        version: '1.5.3', updated: '28.12.2026', fresh: 'updated',
         url: './scripts/korting-spec-checker.user.js',
         desc: 'Сверка характеристик товаров каталога и страниц сравнения с официальным сайтом Korting.ru, умное сопоставление габаритов и авто-захват параметров.',
         keywords: 'korting korting-dealer korting.ru кертинг кёртинг сверка характеристик сравнение параметров спецификации official spec checker',
@@ -838,7 +834,7 @@
         id: 'kuppersberg-spec', cat: 'spec',
         title: 'Kuppersberg: Сверка характеристик',
         domain: 'kuppers-russia.ru ↔ kuppersberg.ru',
-        version: '1.8.2', updated: '25.12.2026', fresh: true,
+        version: '1.8.3', updated: '28.12.2026', fresh: 'updated',
         url: './scripts/kuppersberg-spec-checker.user.js',
         desc: 'Фоновая сверка параметров на kuppers-russia.ru с официальным сайтом kuppersberg.ru: карточки, страницы сравнения и авто-захват данных из JS-карточек.',
         keywords: 'kuppersberg kuppers-russia kuppersberg.ru купперсберг сверка характеристик сравнение параметров спецификации official spec checker вытяжки духовые шкафы',
@@ -859,7 +855,7 @@
         id: 'kaiser-spec', cat: 'spec',
         title: 'Kaiser: Сверка характеристик',
         domain: 'kaiser-store.ru ↔ kaiser.ru & de',
-        version: '2.9.2', updated: '25.12.2026', fresh: true,
+        version: '2.9.3', updated: '28.12.2026', fresh: 'updated',
         url: './scripts/kaiser-spec-checker.user.js',
         desc: 'Глубокая смысловая сверка характеристик kaiser-store.ru одновременно с kaiser.ru и немецким kaiser-olan.de. Поддержка ручного ввода URL и проверка таблицы сравнения.',
         keywords: 'kaiser kaiser-store kaiser.ru kaiser-olan.de кайзер сверка характеристик сравнение параметров спецификации official spec checker немецкий сайт ru de',
@@ -879,7 +875,7 @@
         id: 'asko-spec', cat: 'spec',
         title: 'Asko: Сверка характеристик',
         domain: 'asko-russia.ru ↔ ru.asko.com',
-        version: '2.10.2', updated: '25.12.2026', fresh: true,
+        version: '2.10.3', updated: '28.12.2026', fresh: 'updated',
         url: './scripts/asko-russia-spec-checker.user.js',
         desc: 'Сверка карточек и страниц сравнения с официальным сайтом ru.asko.com: поэлементное сравнение длинных списков (режимы стирки, настройки), нормализация единиц (мм/см/м, кВт/Вт) и выгрузка отчёта в CSV.',
         keywords: 'asko asko-russia ru.asko.com аско сверка характеристик сравнение параметров спецификации official spec checker csv отчет выгрузка варочные панели духовые шкафы холодильники посудомоечные стиральные сушильные вытяжки режимы стирки настройки',
@@ -900,7 +896,7 @@
         id: 'miele-spec', cat: 'spec',
         title: 'Miele: Сверка характеристик',
         domain: 'miele-store.ru ↔ DE / UK / KZ',
-        version: '3.29.2', updated: '25.12.2026', fresh: true,
+        version: '3.29.3', updated: '28.12.2026', fresh: 'updated',
         url: './scripts/miele-store-spec-checker.user.js',
         desc: 'Сверка характеристик карточек и страниц сравнения с официальными сайтами Miele DE, UK и KZ по кнопке: сводка расхождений, поиск по артикулу и серии, прямой переход к параметру на оф. сайте.',
         keywords: 'miele miele-store miele.de miele.co.uk miele.kz миле сверка характеристик сравнение параметров спецификации official spec checker пылесосы пароварки стиральные машины духовые шкафы',
@@ -919,7 +915,7 @@
         id: 'neff-spec', cat: 'spec',
         title: 'Neff: Сверка характеристик',
         domain: 'neff-centre.ru ↔ neff-home.com',
-        version: '1.2.5', updated: '28.12.2026', fresh: true,
+        version: '1.2.6', updated: '28.12.2026', fresh: 'updated',
         notice: 'Если скрипт не нашёл товар на сайте NEFF, попробуйте включить VPN и повторить сверку.',
         installUrl: 'https://raw.githubusercontent.com/Lintervil/price-tools/main/scripts/neff-spec-checker.user.js',
         url: './scripts/neff-spec-checker.user.js',
@@ -940,7 +936,7 @@
         id: 'siemens-spec', cat: 'spec',
         title: 'Siemens: Сверка характеристик',
         domain: 'siemens-centre.ru ↔ siemens-home.bsh-group.com',
-        version: '1.4.2', updated: '25.12.2026', fresh: true,
+        version: '1.4.3', updated: '28.12.2026', fresh: 'updated',
         notice: 'Если скрипт не нашёл товар на сайте Siemens, попробуйте включить VPN и повторить сверку.',
         url: './scripts/siemens-spec-checker.user.js',
         desc: 'Сверка характеристик товаров Siemens в карточках и таблицах сравнения с официальным сайтом BSH: подсветка отличий, просмотр источников и копирование параметров.',
@@ -960,7 +956,7 @@
         id: 'omoikiri-spec', cat: 'spec',
         title: 'Omoikiri: Сверка характеристик',
         domain: 'moikishop.ru ↔ omoikiri.ru',
-        version: '1.7.2', updated: '25.12.2026', fresh: true,
+        version: '1.7.3', updated: '28.12.2026', fresh: 'updated',
         url: './scripts/omoikiri-spec-checker.user.js',
         desc: 'Сверка характеристик моек, смесителей и аксессуаров Omoikiri с официальным сайтом omoikiri.ru: проверка размеров чаш, материалов, комплектации и расхождений.',
         keywords: 'omoikiri moikishop omoikiri.ru омойкири мойки смесители сверка характеристик сравнение параметров спецификации official spec checker',
@@ -979,7 +975,7 @@
         id: 'smeg-spec', cat: 'spec',
         title: 'Smeg: Сверка характеристик',
         domain: 'sm-rus.ru ↔ smeg.com/ru + smeg-store.ru',
-        version: '1.4.9', updated: '25.12.2026', fresh: true,
+        version: '1.4.10', updated: '28.12.2026', fresh: 'updated',
         url: './scripts/smeg-spec-cheker.user.js',
         desc: 'Сверяет характеристики sm-rus.ru с официальными smeg.com/ru и smeg-store.ru. Подсветка расхождений на странице, попап с вердиктом, чипы «где найдено», CSV-отчёт, поддержка /compare/ и комплектов.',
         keywords: 'smeg sm-rus sm-rus.ru smeg.com smeg-store сверка характеристик сравнение параметров спецификации official spec checker комплекты',
@@ -1125,7 +1121,7 @@
       <article class="script-card" data-id="${s.id}" data-cat="${s.cat}">
         <div class="card-top">
           <div class="card-meta">
-            ${s.fresh?'<span class="pt-new" lang="en">NEW</span>':''}<span class="card-badge">${s.domain}</span>
+            ${s.fresh==='updated'?'<span class="pt-new pt-updated" title="Вышла новая версия существующего скрипта">Обновлено</span>':s.fresh==='new'||s.fresh===true?'<span class="pt-new" lang="en" title="Новый скрипт">NEW</span>':''}<span class="card-badge">${s.domain}</span>
             <span class="card-cat">${CATS[s.cat].short}</span>
             ${s.version ? `<span class="card-version">v${s.version}</span>` : ''}
             ${s.updated ? `<span class="card-updated">обновлён ${s.updated}</span>` : ''}
