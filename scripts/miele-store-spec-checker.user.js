@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Miele Store: сверка характеристик с официальными сайтами
 // @namespace    miele-store.spec-checker
-// @version      3.29.2
+// @version      3.29.3
 // @description  Сверяет miele-store.ru только с официальными сайтами Miele DE, UK, COM и KZ по кнопке; показывает источник каждого найденного параметра. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @match        https://miele-store.ru/*
 // @match        https://www.miele-store.ru/*
@@ -42,7 +42,7 @@
       if (!box) {
         box = document.createElement('div');
         box.id = 'ms3-run-status';
-        box.innerHTML = '<strong>Сверка Miele v3.29.2</strong><div class="ms3-run-status__text"></div><button type="button">Повторить</button>';
+        box.innerHTML = '<strong>Сверка Miele v3.29.3</strong><div class="ms3-run-status__text"></div><button type="button">Повторить</button>';
         box.style.cssText = 'position:fixed;left:16px;top:16px;z-index:2147483647;width:min(460px,calc(100vw - 32px));padding:10px 12px;border:1px solid #d6dce4;border-radius:12px;background:#fffaf0;color:#17212b;box-shadow:0 8px 24px #0003;font:13px Arial,sans-serif';
         document.documentElement.appendChild(box);
         const button = box.querySelector('button');
@@ -2133,7 +2133,7 @@
   }
 
   function initDealer() {
-    try { GM_registerMenuCommand('Сверить характеристики v3.29.2', run); } catch (_) {}
+    try { GM_registerMenuCommand('Сверить характеристики v3.29.3', run); } catch (_) {}
     ensureLaunchButton('Сверить с оф. сайтом', run);
   }
 
@@ -2333,7 +2333,6 @@
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -2377,4 +2376,4 @@
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Miele", "id": "ms3", "accent": "#990019", "ink": "#670014", "light": true, "legacy": false, "version": "3.29.2", "file": "miele-store-spec-checker.user.js"});
+})({"brand": "Miele", "id": "ms3", "accent": "#990019", "ink": "#670014", "light": true, "legacy": false, "version": "3.29.3", "file": "miele-store-spec-checker.user.js"});
