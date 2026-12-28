@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Philips-TV: сверка характеристик PRO
 // @namespace    philips-tv.spec-checker
-// @version      4.3.2
+// @version      4.3.3
 // @updateURL    https://lintervil.github.io/price-tools/scripts/Philips-cpec-checker.user.js
 // @downloadURL  https://lintervil.github.io/price-tools/scripts/Philips-cpec-checker.user.js
 // @description  Сверка телевизоров Philips, Samsung, LG и TCL: Next.js Flight, логика наличия, второй официальный источник, компактная подсветка, CSV/JSON, диагностика. Навигация по моделям и характеристикам, сворачивание отчёта.
@@ -45,7 +45,7 @@
        01. НАСТРОЙКИ
     ========================================================= */
 
-    const VERSION = '4.3.2';
+    const VERSION = '4.3.3';
 
     const bxAdmin = location.pathname === '/bitrix/admin/iblock_element_edit.php' &&
         new URLSearchParams(location.search).get('IBLOCK_ID') === '1110';
@@ -3009,7 +3009,14 @@
                     (feature ? feature + '-' : '') + m + '/');
             }
             const frame = tail.match(/^ls03[a-z]/)?.[0];
-            if (frame) add('lifestyle-tvs/the-frame', size + frame, 'the-frame-qled-smart-tv-black');
+            if (frame) {
+                // У новых The Frame (например, LS03HA) в официальном URL
+                // используется полная серия без диагонали перед ней и без описания.
+                const fullFrame = tail.match(/^ls03[a-z][a-z](?=u|t|f|x)/)?.[0];
+                if (fullFrame) add('lifestyle-tvs/the-frame', fullFrame);
+                add('lifestyle-tvs/the-frame', size + frame, 'the-frame-qled-smart-tv-black');
+                add('lifestyle-tvs/the-frame', frame);
+            }
             const series = tail.match(/^(?:qn\d{2,3}[a-z]|[qs]\d{1,2}[a-z]|[a-z]{1,2}\d{4}f?)/)?.[0];
             if (series) {
                 if (/^h\d/.test(series)) add('tvs/hd-tv', series.replace(/f$/, ''));
@@ -6527,4 +6534,4 @@
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Philips-TV", "id": "tv", "accent": "#0065b3", "ink": "#003658", "light": false, "legacy": false, "version": "4.3.2", "file": "Philips-cpec-checker.user.js"});
+})({"brand": "Philips-TV", "id": "tv", "accent": "#0065b3", "ink": "#003658", "light": false, "legacy": false, "version": "4.3.3", "file": "Philips-cpec-checker.user.js"});
