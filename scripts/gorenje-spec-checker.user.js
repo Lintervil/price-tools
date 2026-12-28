@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gorenje: расширенная проверка сравнения (v1.8.8)
 // @namespace    https://gorenje-ru.ru/
-// @version      1.9.3
+// @version      1.9.4
 // @description  Сверка Gorenje с официальным сайтом, включая поиск характеристик в текстах преимуществ. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @updateURL    https://lintervil.github.io/price-tools/scripts/gorenje-spec-checker.user.js
 // @downloadURL  https://lintervil.github.io/price-tools/scripts/gorenje-spec-checker.user.js
@@ -21,7 +21,7 @@
   "use strict";
 
   const ROW_SELECTOR = ".compare-table-block__row.js-compare-row, .characteristics__row";
-  const SCRIPT_VERSION = "1.9.3";
+  const SCRIPT_VERSION = "1.9.4";
   const PANEL_ID = "gcv-panel";
   const OFFICIAL_ORIGIN = "https://ru.gorenje.com";
   const STATUS_RANK = { ok: 0, warning: 1, error: 2 };
@@ -2262,7 +2262,7 @@
     document.head.appendChild(style);
     panel = document.createElement("section");
     panel.id = PANEL_ID;
-    panel.innerHTML = `<div class="gcv-head"><span class="gcv-title">Расширенная проверка v1.9.3</span><button type="button" data-action="toggle" aria-expanded="false">Показать</button></div> <div class="gcv-body"><button class="gcv-run" data-action="run">Проверить ещё раз</button><div class="gcv-output">Таблица загружается…</div></div>`;
+    panel.innerHTML = `<div class="gcv-head"><span class="gcv-title">Расширенная проверка v1.9.4</span><button type="button" data-action="toggle" aria-expanded="false">Показать</button></div> <div class="gcv-body"><button class="gcv-run" data-action="run">Проверить ещё раз</button><div class="gcv-output">Таблица загружается…</div></div>`;
     panel.classList.add("gcv-collapsed");
     panel.querySelector('[data-action="run"]').addEventListener("click", () => runChecks());
     panel.querySelector('[data-action="toggle"]').addEventListener("click", (event) => {
@@ -2676,7 +2676,6 @@
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -2720,4 +2719,4 @@
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Gorenje", "id": "gcv", "accent": "#007779", "ink": "#003c41", "light": true, "legacy": false, "version": "1.9.3", "file": "gorenje-spec-checker.user.js"});
+})({"brand": "Gorenje", "id": "gcv", "accent": "#007779", "ink": "#003c41", "light": true, "legacy": false, "version": "1.9.4", "file": "gorenje-spec-checker.user.js"});
