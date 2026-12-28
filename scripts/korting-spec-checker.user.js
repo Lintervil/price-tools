@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Korting: сверка характеристик (korting-dealer ↔ korting.ru)
 // @namespace    korting-dealer.spec-checker
-// @version      1.5.2
+// @version      1.5.3
 // @description  Сверка характеристик korting-dealer.ru с korting.ru. v1.5.1: исправлен разбор страницы сравнения — URL товаров вида /korting/кат/подкат/товар.html теперь распознаются. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @updateURL    https://lintervil.github.io/price-tools/scripts/korting-spec-checker.user.js
@@ -23,7 +23,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const SCRIPT_VERSION = '1.5.2';
+const SCRIPT_VERSION = '1.5.3';
 const OFFICIAL_ORIGIN = 'https://korting.ru';
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const JOB_KEY = 'kd_job';
@@ -1567,7 +1567,6 @@ init();
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -1611,4 +1610,4 @@ init();
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Körting", "id": "kd", "accent": "#b32432", "ink": "#27262b", "light": true, "legacy": true, "version": "1.5.2", "file": "korting-spec-checker.user.js"});
+})({"brand": "Körting", "id": "kd", "accent": "#b32432", "ink": "#27262b", "light": true, "legacy": true, "version": "1.5.3", "file": "korting-spec-checker.user.js"});
