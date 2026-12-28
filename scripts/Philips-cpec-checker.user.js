@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Philips-TV: сверка характеристик PRO
 // @namespace    philips-tv.spec-checker
-// @version      4.3.3
+// @version      4.3.4
 // @updateURL    https://lintervil.github.io/price-tools/scripts/Philips-cpec-checker.user.js
 // @downloadURL  https://lintervil.github.io/price-tools/scripts/Philips-cpec-checker.user.js
 // @description  Сверка телевизоров Philips, Samsung, LG и TCL: Next.js Flight, логика наличия, второй официальный источник, компактная подсветка, CSV/JSON, диагностика. Навигация по моделям и характеристикам, сворачивание отчёта.
@@ -45,14 +45,14 @@
        01. НАСТРОЙКИ
     ========================================================= */
 
-    const VERSION = '4.3.3';
+    const VERSION = '4.3.4';
 
     const bxAdmin = location.pathname === '/bitrix/admin/iblock_element_edit.php' &&
         new URLSearchParams(location.search).get('IBLOCK_ID') === '1110';
     if (location.pathname.startsWith('/bitrix/') && !bxAdmin) return;
 
     const CONFIG = {
-        cachePrefix: 'pt431_',
+        cachePrefix: 'pt434_',
         cacheTTL: 12 * 60 * 60 * 1000,
         requestTimeout: 16000,
         readerTimeout: 35000,
@@ -317,6 +317,8 @@
     function clearCache() {
         let removed = 0;
         const prefixes = [
+            'pt434_off:', 'pt434_url:', 'pt434_raw:',
+            'pt431_off:', 'pt431_url:', 'pt431_raw:',
             'pt390_off:', 'pt390_url:', 'pt390_raw:',
             'pt381_off:', 'pt381_url:', 'pt381_raw:',
             'pt380_off:', 'pt380_url:', 'pt380_raw:',
@@ -1445,8 +1447,8 @@
         ['vrr_range','Переменная частота обновления, Гц','maxhz',['VRR Range','VRR (Hz)','VRR Refresh Rate','Variable Refresh Rate (Hz)','Maximum VRR','Максимальная частота VRR','Диапазон VRR']],
         ['dlg_rate','Технология DLG, Гц','hz',['DLG','DLG (Hz)','DLG Refresh Rate','Dual Line Gate','Технология DLG']],
         ['art_store','Магазин Искусства','feature',['Art Store','Samsung Art Store','Магазин произведений искусства']],
-        ['karaoke_mic','Караоке микрофон','feature',['Karaoke Mic','Karaoke Microphone','Караоке-микрофон','Микрофон для караоке']],
-        ['game_optimizer','Оптимизация игры','feature',['Game Optimizer','Оптимизатор игр','Оптимизация игр','Game Optimiser','Game Optimizer (Game Dashboard)','Game Dashboard & Optimizer']],
+        ['karaoke_mic','Караоке микрофон','feature',['Karaoke Mic','Karaoke Microphone','Karaoke микрофон','Караоке-микрофон','Микрофон для караоке']],
+        ['game_optimizer','Оптимизация игры','feature',['Game Optimizer','Оптимизатор игр','Оптимизатор игр с ИИ','Режим «Оптимизации игры» (Game Optimizer)','Режим оптимизации игры','Оптимизация игр','Game Optimiser','Game Optimizer (Game Dashboard)','Game Dashboard & Optimizer']],
         ['accessibility_vision','Поддержка слабовидящих','list',['Low Vision Support','Accessibility - Low Vision Support','Accessibility – Low Vision Support','Поддержка людей с нарушениями зрения']],
         ['hdmi_input_rate','Максимальная частота входа HDMI','text',['HDMI Maximum Input Rate','HDMI (High Frame Rate)','HDMI макс. значение Input Rate']],
         ['hdmi_version','Версия HDMI','text',['HDMI Version']],
@@ -1461,7 +1463,7 @@
         'Синхронизация звука (LG Sound Sync)','Одновременный аудио-выход','Автовыключение питания',
         'Поддержка крепления без зазора','Поддержка дополнительных рамок (The Frame)','Режим «Кино»',
         'Режим «Картина»','Датчик движения (в режиме «Картина»)','Samsung Q-Symphony','Технология Multiroom Link']) {
-        const accessAliases = {'Высокий контраст':['High Contrast'], 'Оттенки серого':['Grayscale','Greyscale','Черно-белый режим','Чёрно-белый режим'], 'Инверсия цветов':['Color Inversion','Colour Inversion','Invert Colors','Invert Colours','Инверсия цвета']};
+        const accessAliases = {'Высокий контраст':['High Contrast'], 'Оттенки серого':['Grayscale','Greyscale','Черно-белый режим','Чёрно-белый режим','Черно-белый'], 'Инверсия цветов':['Color Inversion','Colour Inversion','Invert Colors','Invert Colours','Инверсия цвета']};
         FIELD_DEFINITIONS.push(['tv_' + keyNorm(name), name, 'feature', accessAliases[name]||[]]);
     }
 
@@ -2815,7 +2817,7 @@
             const entries=splitOfficialList(f.value).map(keyNorm);
             for (const [label,aliases] of [
                 ['Высокий контраст',['High Contrast','Высокий контраст']],
-                ['Оттенки серого',['Grayscale','Greyscale','Оттенки серого','Черно-белый режим']],
+                ['Оттенки серого',['Grayscale','Greyscale','Оттенки серого','Черно-белый режим','Черно-белый']],
                 ['Инверсия цветов',['Color Inversion','Colour Inversion','Invert Colors','Инверсия цвета','Инверсия цветов']]
             ]) if(aliases.some(alias=>entries.includes(keyNorm(alias)))) add(label,'Да',[f.originalName+' — '+f.value]);
         }
@@ -2923,6 +2925,11 @@
         const list = [];
         const base = philipsBase(model);
         const region = model.match(/\/(\d{2})$/)?.[1];
+
+        // EU card for this exact variant explicitly includes separate SDR and HDR classes.
+        if (base === '65MLED920' && (!region || region === '12')) {
+            list.push('https://acc.philips.ie/c-p/65MLED920_12/qd-miniled-4k-ambilight-tv');
+        }
 
         if (base === '75MLED810' && (!region || region === '12')) {
             list.push(
@@ -3624,6 +3631,10 @@
         if (id === 'allm' && /\ballm\b/i.test(s) && !/нет|без|no |не поддерж/i.test(s)) return true;
         if (id === 'hdr' && /^(поддержка hdr контента|hdr10\+?|hlg|dolby vision)$/i.test(s)) return true;
         if (['wifi','bluetooth'].includes(id) && /^(да|yes)\s*\([^)]+\)$/.test(s)) return true;
+        if (id === 'game_optimizer') {
+            const dashboard = s.match(/^(да|yes|нет|no)\s*\(game dashboard\)$/);
+            if (dashboard) return /^(да|yes)$/.test(dashboard[1]);
+        }
         if (id === 'vesa') {
             return dimensions(value, 2) ? true : null;
         }
@@ -5103,6 +5114,8 @@
                 box-shadow:0 25px 90px #0009;
             }
             #panel.open { display:flex; }
+            /* Slightly reduce only the checker UI brightness, not the website. */
+            #panel, #toggle, #modalBody, #toast { filter:brightness(.9); }
 
             .header {
                 display:flex;
@@ -6534,4 +6547,4 @@
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Philips-TV", "id": "tv", "accent": "#0065b3", "ink": "#003658", "light": false, "legacy": false, "version": "4.3.3", "file": "Philips-cpec-checker.user.js"});
+})({"brand": "Philips-TV", "id": "tv", "accent": "#0065b3", "ink": "#003658", "light": false, "legacy": false, "version": "4.3.4", "file": "Philips-cpec-checker.user.js"});
