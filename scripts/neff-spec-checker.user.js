@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         NEFF: сверка характеристик (neff-centre ↔ neff-home)
 // @namespace    neff.centre.spec-checker
-// @version      1.2.2
+// @version      1.2.3
+// @updateURL    https://raw.githubusercontent.com/Lintervil/price-tools/main/scripts/neff-spec-checker.user.js
+// @downloadURL  https://raw.githubusercontent.com/Lintervil/price-tools/main/scripts/neff-spec-checker.user.js
 // @description  Сверка neff-centre.ru с neff-home.com: все локали (где найдено / где нет), переключение источника, перевод оф. значений, вердикт «почему», подсветка каждой ячейки карточки и страницы сравнения, CSV. Прямой поиск NEFF, резервные адреса категорий. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @match        https://neff-centre.ru/*
@@ -20,7 +22,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const VER = '1.2.2';
+const VER = '1.2.3';
 const OFF = 'https://www.neff-home.com';
 const FETCH_MS = 25000, OVERALL_MS = 240000, CACHE_TTL = 24 * 3600 * 1000, BATCH = 4;
 const PROXIES = [
@@ -158,7 +160,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const clean = s => String(s == null ? '' : s).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const L2C = { C:'С',c:'с',O:'О',o:'о',A:'А',a:'а',E:'Е',e:'е',P:'Р',p:'р',H:'Н',K:'К',k:'к',M:'М',T:'Т',t:'т',B:'В',y:'у',x:'х' };
-const normName = s => String(s || '').replace(/[CcOoAaEePpHKkMTtByx]/g, ch => L2C[ch] || ch).replace(/[«»"']/g, '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').replace(/ё/g, 'е').trim().toLowerCase();
+// Repair lookalikes only inside Cyrillic words; never corrupt Latin/German terms.
+const normName = s => String(s || '').normalize('NFC').replace(/[\p{L}]+/gu, word =>
+    /\p{Script=Cyrillic}/u.test(word) ? word.replace(/[CcOoAaEePpHKkMTtByx]/g, ch => L2C[ch] || ch) : word
+).replace(/[«»"']/g, '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase().replace(/ё/g, 'е').replace(/(?<=[а-я0-9])(\s*)x(?=\s*[а-я0-9])/g,'$1х');
 const nums = s => { const m = String(s == null ? '' : s).replace(/,/g, '.').match(/\d+(?:\.\d+)?/g); return m ? m.map(Number) : []; };
 const num1 = s => { const a = nums(s); return a.length ? a[0] : null; };
 function fixPresence(v) {
@@ -176,6 +181,8 @@ function textOf(el) {
     return clean(c.textContent);
 }
 function cellValue(el) {
+    const list = [...el.querySelectorAll('li')].filter(li => !li.closest('.glossary-tooltip,.nc-pop,.nc-inline') && !li.querySelector('li'));
+    if (list.length) return list.map(li => textOf(li)).filter(Boolean).join('; ');
     const t = textOf(el);
     if (t) return fixPresence(t);
     const img = el.querySelector('img[alt]');
@@ -222,6 +229,7 @@ function modelType(m) {
     if (/^(C|HLAWD)/.test(m)) return 'micro';
     if (/^S/.test(m)) return 'dish';
     if (/^(K|G)/.test(m)) return 'fridge';
+    if (/^N[LR]\d/.test(m)) return 'micro';
     if (/^N\d\dXH/.test(m)) return 'vacuum';
     if (/^N/.test(m)) return 'warming';
     if (/^(D|I)/.test(m)) return 'hood';
@@ -243,7 +251,7 @@ const WEIGHT = ['Nettogewicht','Net weight','Poids net','Peso netto','Nettó sú
 const ENERGY = ['Energieeffizienzklasse','Energy efficiency rating','Energy Efficiency Class','Classe d\'efficacité énergétique','Classe di efficienza energetica','Energiahatékonysági osztály (2010/30/EC)','Ενεργειακή κλάση','Energiklass','Energieklasse','Energieffektivitetsklasse','Energiatehokkuusluokka (EU 2017/1369)1','Energiaklass','Energoefektivitātes klase (Regula (ES) 2017/1369)','Клас на енергийна ефективност','Clasa de eficiență energetică (Regulament (UE) 2017/1369)','Classe de eficiência energética','Energie-efficiëntieklasse'];
 const HOMECONN = ['Vernetzte Hausgeräte mit Home Connect','Home Connect','Home Connect - Commande et diagnostic à distance','Home Connect per connessione Wi-Fi','Home Connect - uppkopplade vitvaror','Home Connect - Wi-Fi tilslutning','Tilkoblede hvitevarer med Home Connect','Home Connect - verkkoon liitettävä kodinkone','Wifi ja Home Connect','Savienotas ierīces ar Home Connect','Compatibil Home Connect','Съвместим Home Connect','Home Connect - Commande'];
 const NOISE = ['Geräuschwert','Airborne acoustical noise emissions','Niveau sonore','Emissioni di rumore aereo','Ljudnivå, dB','Lydniveau, dB','Lydutslipp','Äänitaso','Õhus leviva müra tase','Gaisvadītā trokšņa emisijas','Въздушни шумови емисии','Emisiile acustice în aer','Εκπομπές θορύβου μέσω αέρα','Levegőben terjedő akusztikus zajkibocsátás','Geluidsniveau'];
-const HCPOOL = ['Programme die ausschließlich über die HomeConnect App verfügbar sind','Extra funktioner via Home Connect-appen','Tillægsfunktioner via Home Connect appen','Tilleggsfunksjoner i Home Connect appen','Lisätoiminnot Home Connect -sovelluksessa','Add-On funktsioonid rakenduse Home Connect kaudu','Papildfunkcijas no Home Connect lietotnes','Допълнителни опции чрез приложението Home Connect','Activare prin intermediul aplicației Home Connect','Πρόσθετες λειτουργίες μέσω της εφαρμογής Home Connect','Fonctions complémentaires via l\'application Home Connect','Funzioni aggiuntive tramite app Home Connect'];
+const HCPOOL = ['Programme die ausschließlich über die HomeConnect App verfügbar sind','Programme die ausschließlich über die Home Connect App verfügbar sind','Programmes that can be downloaded via Home Connect','Programmes that are only available via the Home Connect app','Programmes exclusively available via Home Connect app','Extra funktioner via Home Connect-appen','Tillægsfunktioner via Home Connect appen','Tilleggsfunksjoner i Home Connect appen','Lisätoiminnot Home Connect -sovelluksessa','Add-On funktsioonid rakenduse Home Connect kaudu','Papildfunkcijas no Home Connect lietotnes','Допълнителни опции чрез приложението Home Connect','Activare prin intermediul aplicației Home Connect','Πρόσθετες λειτουργίες μέσω της εφαρμογής Home Connect','Fonctions complémentaires via l\'application Home Connect','Funzioni aggiuntive tramite app Home Connect'];
 const DISHLIST = ['Programme','List of programmes','Programmes de base','Lista de programe','Programlista','Liste over programmer','Programliste','Ohjelmat','Programmide loend','Programmu saraksts','Списък на програмите','Λίστα προγραμμάτων','Specialprogram/funktion','Programmi'];
 const DISHOPT = ['Zusätzliche Programme','Additional operational options','Tilläggsfunktioner','Yderligere driftsmuligheder','Tilleggsfunksjoner','Lisätoiminnot','Täiendavad töösuvandid','Papildu lietošanas opcijas','Допълнителни операции','Optiuni de funcționare suplimentare','Επιπρόσθετες επιλογές λειτουργίας','Autres options possibles','Funzioni aggiuntive'];
 const MODES = ['Beheizungsarten','Heating Types','Modes de cuisson','Tipo di cottura','Főzési eljárások','Τρόποι θέρμανσης','Verwarmingssystemen','Tillagningsmetod','Tilberedningsmetode','Ovnsfunksjoner','Типове нагряване','Tipuri de încălzire','Modos de aquecimento','Kuumutusviisid','Sildīšanas veidi'];
@@ -319,18 +327,20 @@ F('oven_soft','oven',['Дверца духовки с амортизатором
 F('oven_probe','oven',['Термощуп'],['Sensoren','Sonde de cuisson','Sensori','Érzékelők','Сензори','Senzori','Sensors'],'probe'),
 F('oven_steam','oven',['Приготовление на пару'],['Dampf-Technologie','Fonctions vapeur supplémentaires','Tecnologia a vapore','Gőztechnológia','Технология пара','Tehnologie cu abur','Steam technology'],'steam'),
 F('oven_light','oven',['Освещение'],['Innenbeleuchtung','Interior light','Invändig belysning','Indvendigt lys','Innvendig lys','Sisävalaistus','Interiør lys','Интериорно осветление','Lumină interioară'],'presence'),
-F('oven_display','oven',['Дисплей','Переключатели'],['Bedienkonzept','Type de commande','Tipo di display','Kezelőfelület','Потребителски интерфейс','Panou de control / Afișaj','Display','Type of control'],'display'),
+F('oven_display','oven',['Дисплей'],['Bedienkonzept','Type de commande','Tipo di display','Kezelőfelület','Потребителски интерфейс','Panou de control / Afișaj','Display','Type of control'],'display'),
+F('oven_controls','oven',['Переключатели'],['Bedienkonzept','Type de commande','Type of control','Control concept'],'control'),
 F('oven_complect','oven',['Принадлежности'],['Integriertes Zubehör','Included accessories','Accessoires inclus','Accessori inclusi','Beépített tartozékok','Συμπεριλαμβανόμενα εξαρτήματα','Включени аксесоари','Accesorii incluse','Meegeleverde toebehoren'],'complect'),
 F('oven_auto','oven',['Количество автоматических программ (шт.)','Автоматические программы (шт.)'],['Unterstützende Funktionen','Systèmes d\'aide','Programmi automatici','Tartó rendszerek','Поддържащи системи','Sisteme compatibile','Supporting systems','Anzahl Programme','Nombre de programmes automatiques','Numero di programmi automatici','Automata programok száma','брой автоматични програми','Număr programe automate'],'autoCount'),
 F('m_bottom','oven',['Нижний жар'],MODES,'pool',{pool:['unterhitze','chaleur de sole','riscaldamento inferiore','bottom heat','alsó fűtés','долно нагряване','încălzire inferioară','κάτω θέρμανση','onderwarmte']}),
 F('m_topbottom','oven',['Верхний и нижний жар'],MODES,'pool',{pool:['ober-/unterhitze','convection naturelle','riscaldamento statico','conventional heat','felső/alsó fűtés','traditionellt','tradisjonell','tavaline','традиционно нагряване','încălzire superioară/inferioară','πάνω και κάτω θέρμανση']}),
 F('m_topbottom_eco','oven',['Верхний и нижний жар с экономией энергии (eco)'],MODES,'pool',{pool:['ober-/unterhitze sanft','convection naturelle douce','riscaldamento statico delicato','conventional heat gentle','kímélő','delicată']}),
-F('m_hotair','oven',['Конвекция / Горячий воздух'],MODES,'pool',{pool:['heißluft','hotair','circotherm','chaleur tournante','aria calda','hetelucht','forrólevegő','горещ въздух','convectie','θερμός αέρας','varmluft']}),
-F('m_gentle','oven',['Бережный нагрев горячим воздухом (gentle)'],MODES,'pool',{pool:['heißluft sanft','hotair gentle','chaleur tournante douce','aria calda delicata','hotair kímélő']}),
+F('m_hotair','oven',['Конвекция / Горячий воздух'],MODES,'pool',{pool:['heißluft','hotair','hot air','circo therm','circotherm','chaleur tournante','aria calda','hetelucht','forrólevegő','горещ въздух','convectie','θερμός αέρας','varmluft']}),
+F('m_gentle','oven',['Бережный нагрев горячим воздухом (gentle)'],MODES,'pool',{pool:['heißluft sanft','hotair gentle','hot air gentle','chaleur tournante douce','aria calda delicata','hotair kímélő']}),
 F('m_grill_big','oven',['Большой гриль'],MODES,'pool',{pool:['großflächengrill','full width grill','gril grande surface','grill a superficie grande','grootvlakgrill','nagyfelületű','грил по цялата ширина','grill cu suprafaţă mare','γκριλ μεγάλης']}),
 F('m_grill_small','oven',['Малый гриль'],MODES,'pool',{pool:['kleinflächengrill','half width grill','gril petite surface','grill a superficie piccola','kisfelületű','грил на половината','grill cu suprafaţă mică','γκριλ μικρής']}),
 F('m_grill_fan','oven',['Гриль + Конвекция / Горячий воздух','Конвекция + гриль'],MODES,'pool',{pool:['umluftgrill','gril chaleur tournante','grill ventilato','circulatiegrill','légkeverős','грил с циркулация','grill cu convecţie','συνδυασμός θερμού αέρα με γκριλ']}),
 F('m_bread','oven',['Выпечка хлеба'],MODES,'pool',{pool:['brotbackstufe','cuisson du pain','cottura pane','bread','kenyérsütési','печене на хляб','coacere pâine','ψησίματος ψωμιού']}),
+F('m_preheat','oven',['Предварительный нагрев','Предварительный разогрев'],MODES,'pool',{pool:['vorwärmen','preheating','preheat','préchauffage','preriscaldamento']}),
 F('m_keepwarm','oven',['Подогрев готовых блюд / Поддержание температуры','Поддержание тепла'],MODES,'pool',{pool:['warmhalten','maintenir au chaud','scaldavivande','warming','warmhouden','varmhållning','holde varm','поддържане на температура','menţinere caldă','διατήρηση θερμοκρασίας','melegentartás']}),
 F('m_dough','oven',['Режим для подъёма теста / Брожение','Подъем дрожжевого теста'],MODES,'pool',{pool:['gärstufe','fermentation','lievitazione','proofing','dospasztás','фούσκωμα ζύμης']}),
 F('m_pizza','oven',['Пицца'],MODES,'pool',{pool:['pizzastufe','position pizza','funzione pizza','pizza','pizzafokozat','пица','βαθμίδα για πίτσα']}),
@@ -341,6 +351,7 @@ F('m_micro','oven',['Микроволны'],MODES,'pool',{pool:['mikrowelle','mi
 F('m_grill','oven',['Гриль'],MODES,'pool',{pool:['grill','gril','grelhar','γκριλ','грил']}),
 /* --- вытяжки --- */
 F('hood_type','hood',['Тип вытяжки','Способ монтажа'],['Gerätetyp','Installation typology','Type d\'installation','Tipo di installazione','Installationstyp','Type af installation','Type installatie','Asennuksen tyyppi','Paigaldamise tüüp','Uzstādīšanas veids','Типология на инсталиране','Tip de instalare'],'hoodtype'),
+F('hood_flap','hood',['Антивозвратный клапан','Обратный клапан'],['No-return airflow flap','Rückstauklappe','Non-return flap','Backflow flap'],'strictPresence'),
 F('hood_motor','hood',['Мотор'],['Efficient Silent Drive','SilentPowerDrive','Efficient Drive motor','Moteur Eco silence drive','Efficient Silence Drive','Ekstra stillegående apparater','Hiiliharjaton moottori','Äärmiselt vaiksed seadmed','Īpaši kluss','Super silent','Extrem leise','Zeer stille werking','Super silenzioso','Extra silencieux'],'motor'),
 F('hood_airmode','hood',['Режимы работы'],['Art der Luftführung','Operating Mode','Mode d\'aspiration','Funzionamento','Driftsläge','Driftstilstand','Bedieningsmodus','Driftsätt','Toimintatapa','Režiems','Режим на работа','Mod de funcționare'],'airmode'),
 F('hood_speeds','hood',['Количество ступеней мощности','Количество ступеней мощности вытяжки'],['Anzahl der Leistungsstufen','Number of speed settings','Nombre de vitesses','Velocità di funzionamento','Antal hastighetsinställningar','Antal hastighedsindstillinger','Antall effektinnstillinger','Instelling afzuigvermogen','Nopeusasetukset','Kiiruste arv','Ātrumu skaits','Брой степени','Număr trepte de viteză'],'speeds'),
@@ -452,7 +463,7 @@ F('cf_tank','coffee',['Съемный контейнер для воды (л)'],
 F('cf_beans','coffee',['Отсек для кофейных зерен (г)'],['Füllmenge Kaffeebohnenbehälter (g)','Capacity bean container (g)','Capacité du bac à grains','Capacità contenitore chicchi','Bönbehållarens kapacitet','Bønnebeholder kapacitet','Pavutankin tilavuus','Ubade mahuti maht'],'num'),
 F('cf_grinder','coffee',['Кофемолка с жерновами из высококачественной керамики (silent ceram drive)'],['Material des Mahlwerks','Material of grinder','Matériau des meules','Materiale delle macine','Material på kvarn','Materiale på kværn'],'grinder'),
 F('cf_display','coffee',['Графический дисплей с возможностью выбора языка','Дисплей'],['Displaykonzept','Display type','Type d\'écran','Tipo di display','Displaytyp','Näyttötyyppi'],'display'),
-F('cf_drinks','coffee',['Выбор напитков в меню'],['Summe Getränke offline/online','Beverage variety amount','Nombre de boissons','Numero di bevande','Selection of beverages','Antal drycker','Antal drikkevarianter'],'drinks'),
+F('cf_drinks','coffee',['Выбор напитков в меню'],['Selection of beverages','Getränkeauswahl','Auswahl der Getränke','Sélection de boissons','Selezione di bevande','Antal drycker','Antal drikkevarianter','Summe Getränke offline/online','Beverage variety amount','Nombre de boissons','Numero di bevande'],'drinks'),
 F('cf_profiles','coffee',['Программирование персональных рецептов (my coffee)'],['Speicher für individuelle Einstellungen','Mémoire recettes','Memoria impostazioni','Antal personliga inställningar'],'num'),
 F('cf_double','coffee',['Функция приготовления эспрессо двойной крепости (aroma double shot)'],['aromaDoubleShot','aromaDouble Shot Funktion','AromaDoubleShot','Double Shot'],'presence'),
 F('cf_twocups','coffee',['Функция приготовления двух чашек одним нажатием (one touch double cup)'],['oneTouch DoubleCup','OneTouch DoubleCup','oneTouch Double Cup'],'presence'),
@@ -579,7 +590,7 @@ function officialUrls(locale, model) {
 function localeOrder() { return LOCALES; }
 async function probeLocale(L, lang, model) {
     const locale = L.c + '/' + lang;
-    const key = 'specs-v110:' + locale + ':' + model;
+    const key = 'specs-v123:' + locale + ':' + model;
     const cached = cGet(key);
     if (cached) return cached;
     let why = '404';
@@ -663,7 +674,26 @@ function expandPower(str) {
     if (!out.length) { const single = String(str).match(/([\d.]+)\s*\(([\d.]+)\)/); if (single) out.push([Number(single[1]), Number(single[2])]); }
     return out;
 }
-function poolHas(pool, aliases) { return aliases.some(a => pool.some(p => p.includes(a))); }
+function poolHas(pool, aliases) { return aliases.some(a => (pool || []).some(p => normName(p).includes(normName(a)))); }
+function listParts(v) { return String(v || '').split(/[,;\n•]+/).map(clean).filter(Boolean); }
+function listKey(v) { return normName(v).replace(/[®™]/g,'').normalize('NFD').replace(/\p{M}/gu,'').replace(/ß/g,'ss').replace(/[\s-]+/g,' ').trim(); }
+const DRINK_MENU = ['Selection of beverages','Getränkeauswahl','Auswahl der Getränke','Sélection de boissons','Selezione di bevande','Valg af drikke','Val av drycker'];
+const DRINK_MILK = ['List of milk-beverages that can be obtained with the press of one button without moving the cup','Liste der Milchgetränke, die mit dem Druck einer Taste ohne Bewegen der Tasse erhalten werden können'];
+const DRINK_COUNT = ['Summe Getränke offline/online','Beverage variety amount','Nombre de boissons','Numero di bevande','Antal drycker','Antal drikkevarianter'];
+const DRINK_GROUPS = [
+ ['ристретто','ristretto'],['эспрессо','espresso','expresso'],
+ ['эспрессо макиато','эспрессо маккиато','espresso macchiato'],
+ ['кофе','coffee','small black coffee','large black coffee','caffe crema','caffe grande','кафе крема','kaffee','xl kaffee'],
+ ['капучино','cappuccino'],['латте макиато','латте маккиато','latte macchiato'],
+ ['кафе латте','каффе латте','caffe latte','cafe latte','caffè latte','latte'],
+ ['кофе с молоком','white coffee','milk coffee','coffee with milk','milchkaffee','café au lait','café con leche','koffie verkeerd'],
+ ['молочная пенка','молочная пена','milk foam','milk froth','milchschaum','geschäumte milch'],
+ ['теплое молоко','тёплое молоко','warm milk','hot milk','warme milch'],
+ ['горячая вода','hot water','heisswasser','heißwasser','heißes wasser'],
+ ['американо','americano'],['флэт уайт','флет уайт','flat white'],['доппио','doppio'],
+ ['кортадо','cortado','cafe cortado'],['колд брю','cold brew'],['cold brew macchiato','колд брю макиато']
+].map(g=>g.map(listKey));
+function drinkKey(v) { const t=listKey(v), i=DRINK_GROUPS.findIndex(g=>g.includes(t)); return i<0?t:'drink:'+i; }
 function mkRec(f, oursVal, offVal, offDisplay, status, notes, explain) {
     return { id: f.id, name: f.namesOurs[0], ours: oursVal, off: offVal, offDisplay: offDisplay || String(offVal == null ? '' : offVal), offTr: trText(offDisplay || offVal || ''), status, notes: notes || [], explain: explain || '' };
 }
@@ -779,7 +809,27 @@ function compareOne(f, oursVal, off, ctx) {
         const has = k === 'safetyChild' ? /kind|child|enfant|bambini|gyermek|παιδ|деца|copii|barn|laps|bērn|kinder/i.test(offVal) : /abschaltung|shut off|spegnimento|inactiv|arrêt|kikapcsol|изключване|oprire|avstängning|afbrydelse|katkestus|izslēg/i.test(offVal);
         return mkRec(f, oursVal, offVal, offVal, isYes(oursVal) === has ? 'ok' : 'diff', ['сверено по списку защит оф.'], 'оф.: ' + trText(offVal));
     }
+    if (k === 'strictPresence') {
+        if (offVal == null || isNA(offVal) || (!isYes(offVal) && !isNo(offVal))) return only();
+        if (!isYes(oursVal) && !isNo(oursVal)) return only();
+        return mkRec(f,oursVal,offVal,offVal,isYes(oursVal)===isYes(offVal)?'ok':'diff',[],'оф.: '+trText(offVal));
+    }
     if (k === 'pool') {
+        // For actual heating modes and Home Connect options use their labelled list,
+        // not unrelated marketing text or a similarly named mode.
+        if (f.id.startsWith('m_') || ['dp_hygiene','dp_silence'].includes(f.id)) {
+            if (offVal == null || isNA(offVal)) return only();
+            const values = listParts(offVal), keys = values.map(listKey);
+            const aliases = (f.pool || []).map(listKey);
+            const has = keys.some(x => aliases.includes(x));
+            const oy = !isNo(oursVal);
+            const evidence = values.filter(x=>aliases.includes(listKey(x)));
+            // Silence on Demand confirms the remote feature but not a claimed wash temperature.
+            const temp = f.id === 'dp_silence' && /\d+\s*°/.test(oursVal) && has && !/\d+\s*°/.test(evidence.join(' '));
+            return mkRec(f,oursVal,offVal,offVal,oy===has?(temp?'partial':'ok'):'diff',
+                temp?['Название подтверждено, температура не указана в списке Home Connect']:[],
+                has?'оф. подтверждено: '+evidence.join(', '):'оф. в явном списке не найдено');
+        }
         const has = poolHas(off.pool, f.pool || []);
         const oy = isYes(oursVal) || (!isNo(oursVal) && !/нет/i.test(na));
         return mkRec(f, oursVal, has ? 'есть в списке оф.' : 'нет в списке оф.', has ? 'есть в списке оф.' : 'нет в списке оф.', oy === has ? 'ok' : 'diff', ['по списку режимов/опций оф.'], '');
@@ -865,10 +915,10 @@ function compareOne(f, oursVal, off, ctx) {
             return mkRec(f, oursVal, offVal, offVal, ok ? (our === offT ? 'ok' : 'partial') : 'diff', [], 'оф.: ' + trText(offVal));
         }
         if (k === 'display') {
-            const tft = /tft|full touch/.test(t), led = /led|lcd/.test(t);
+            const tft = /tft|тфт|full touch tft/.test(t), lcd = /lcd|flüssigkristall/.test(t), led = /\bled\b/.test(t);
             const our = /tft|тфт/.test(na) ? 'tft' : /lcd|жк|жидкокрист/.test(na) ? 'lcd' : /led|светодиод/.test(na) ? 'led' : (isYes(oursVal) ? 'any' : na);
-            const offT = tft ? 'tft' : led ? 'led' : 'any';
-            const ok = our === 'any' ? (tft || led) : our === offT || (our === 'lcd' && led) || (our === 'led' && tft);
+            const offT = tft ? 'tft' : lcd ? 'lcd' : led ? 'led' : 'any';
+            const ok = our === 'any' ? (tft || lcd || led) : our === offT || (our === 'lcd' && tft);
             return mkRec(f, oursVal, offVal, offVal, ok ? 'ok' : 'diff', [], 'оф.: ' + trText(offVal));
         }
         const touch = /touch|slider|beröring|controllo touch|touchcontrol|senzor|érintő|αφής|dohov|pieskārien|sensor/i.test(t);
@@ -894,18 +944,29 @@ function compareOne(f, oursVal, off, ctx) {
         if (offVal == null || isNA(offVal)) return only();
         const t = normName(offVal);
         if (k === 'flex') {
-            const has = /flex|flexi|flexib|ευελιξ|flexibel|joustav|paindlik|elastīg/i.test(t);
+            const has = !isNo(offVal) && !/\b(?:nicht|no|without|non)\s+(?:flex|flexi)/i.test(t) && /flex|flexi|flexib|ευελιξ|flexibel|joustav|paindlik|elastīg/i.test(t);
             const our = !/нет/i.test(na);
-            const ourN = num1(oursVal), offN = (t.match(/(\d+)\s*(flex|zone|zóna|flexi)/) || [])[1];
+            const ourN = num1(oursVal), offN = (t.match(/(\d+)\s*(?:erweiterbare\s+|expandable\s+)?(flex|zone|zóna|flexi)/) || [])[1];
             const st = our === has ? (ourN && offN && ourN !== Number(offN) ? 'partial' : 'ok') : 'diff';
             return mkRec(f, oursVal, offVal, offVal, st, [], 'оф.: ' + trText(offVal));
         }
         const dual = /zweikreis|double|doppio|dual|kétkörös|διπλή|двуконтур|doublu|kaksitasoinen|divkārš/i.test(t);
         const roast = /bräter|roasting|arrosto|rotissage|sütő zóna|ψησίματος|утятниц|rost|cepša|paist/i.test(t);
-        const our = /двухконтур/.test(na) ? 'dual' : /овальн|утятниц|bräter/.test(na) ? 'roast' : na;
-        const has = our === 'dual' ? dual : our === 'roast' ? roast : (dual || roast);
-        const ourYes = !/нет/i.test(na);
-        return mkRec(f, oursVal, offVal, offVal, ourYes === has ? 'ok' : 'diff', ['сверено по типам зон оф.'], 'оф.: ' + trText(offVal));
+        const ourDual = /двухконтур|двуконтур/.test(na), ourRoast = /овальн|утятниц|bräter/.test(na);
+        if (isNo(oursVal)) return mkRec(f,oursVal,offVal,offVal,dual||roast?'diff':'ok',[],'оф.: '+trText(offVal));
+        const expected = [ourDual && 'dual',ourRoast && 'roast'].filter(Boolean);
+        if (!expected.length) return mkRec(f,oursVal,offVal,offVal,dual||roast?'ok':'diff',[],'оф.: '+trText(offVal));
+        const kinds = [
+            {present:dual, ours:ourDual, pattern:/zweikreis|double|doppio|dual|kétkörös|διπλή|двуконтур|doublu|kaksitasoinen|divkārš/i, our:/двухконтур|двуконтур/i},
+            {present:roast, ours:ourRoast, pattern:/bräter|roasting|arrosto|rotissage|sütő zóna|ψησίματος|утятниц|rost|cepša|paist/i, our:/овальн|утятниц|bräter/i}
+        ];
+        let matched=0;
+        for (const t of kinds.filter(t=>t.ours)) {
+            const count=(v,re)=>listParts(v).filter(p=>re.test(p)).reduce((n,p)=>n+(Number((p.match(/^\s*(\d+)\s*(?:x|×|х)?\s*/)||[])[1])||1),0);
+            if (t.present && count(oursVal,t.our)===count(offVal,t.pattern)) matched++;
+        }
+        const st=matched===expected.length?'ok':matched?'partial':'diff';
+        return mkRec(f,oursVal,offVal,offVal,st,['сверено отдельно по типам и количеству зон'],'оф.: '+trText(offVal));
     }
     if (k === 'phases') { if (offVal == null) return only(); const o = nums(offVal), u = num1(oursVal); const ok = o.includes(u); return mkRec(f, oursVal, offVal, offVal, ok ? 'ok' : 'diff', [], 'оф. фазы: ' + o.join('/')); }
     if (k === 'plug') {
@@ -963,7 +1024,11 @@ function compareOne(f, oursVal, off, ctx) {
         if (offVal == null) return only();
         const t = normName(offVal);
         const zeo = /zeolith|zeolit|zeolīt|zeoliit|ζεόλιθ|зеолит/i.test(t), heat = /wärmetauscher|varmeveksler|värmeväxlare|lämmönvaihdin|soojusvaheti|siltummainis|топлообменник|schimbător|echangeur|heat exchanger|εναλλάκτη/i.test(t), open = /open ?dry|autom. türöffnung|dörröppning|døråbning|автоматично отваряне/i.test(t);
-        if (k === 'opendry') return mkRec(f, oursVal, offVal, offVal, isYes(oursVal) === open ? 'ok' : 'diff', [], 'оф.: ' + trText(offVal));
+        if (k === 'opendry') {
+            if (isNA(offVal) || (!open && !zeo && !heat && !isYes(offVal) && !isNo(offVal))) return only();
+            const has = !isNo(offVal) && (open || isYes(offVal));
+            return mkRec(f, oursVal, offVal, offVal, isYes(oursVal) === has ? 'ok' : 'diff', [], 'оф.: ' + trText(offVal));
+        }
         const our = /цеолит/.test(na) ? 'zeo' : /теплообмен/.test(na) ? 'heat' : /open/.test(na) ? 'open' : na;
         const offT = zeo ? 'zeo' : open ? 'open' : heat ? 'heat' : t;
         const ok = our === offT || (our === 'heat' && open) || (our === 'zeo' && heat);
@@ -977,7 +1042,7 @@ function compareOne(f, oursVal, off, ctx) {
         if (k === 'baskets') { const u = num1(oursVal); return mkRec(f, oursVal, offVal, offVal, (u === 3) === has ? 'ok' : 'diff', [], 'оф. 3-й уровень: ' + (has ? 'есть' : 'нет')); }
         return mkRec(f, oursVal, offVal, offVal, isYes(oursVal) === has || (/лоток|ящик|drawer/i.test(na) && has) ? 'ok' : 'diff', [], 'оф.: ' + trText(offVal));
     }
-    if (k === 'rackmatic') { if (offVal == null) return only(); const has = isYes(offVal) || /rackmat|rack ?matic/i.test(offVal); const lvlO = num1(oursVal), lvlF = (String(offVal).match(/(\d)/) || [])[1]; const st = isYes(oursVal) === has ? (lvlO && lvlF && lvlO !== Number(lvlF) ? 'partial' : 'ok') : 'diff'; return mkRec(f, oursVal, offVal, offVal, st, [], 'оф.: ' + trText(offVal)); }
+    if (k === 'rackmatic') { if (offVal == null) return only(); const has = isYes(offVal) || /rackmat|rack ?matic/i.test(offVal); const lvlO = num1(oursVal), lvlF = (String(offVal).match(/(\d)/) || [])[1]; const ourHas = isYes(oursVal) || (!isNo(oursVal) && /rack.?mati|rack.?matic|регулировк.*высот/i.test(oursVal)); const st = ourHas === (!isNo(offVal) && has) ? (lvlO && lvlF && lvlO !== Number(lvlF) ? 'partial' : 'ok') : 'diff'; return mkRec(f, oursVal, offVal, offVal, st, [], 'оф.: ' + trText(offVal)); }
     if (k === 'emotion') { if (offVal == null || isNA(offVal)) return only(); const has = /emotion/i.test(offVal); const our = /emotion|подсветк/i.test(na); return mkRec(f, oursVal, offVal, offVal, our === has ? 'ok' : 'diff', [], 'оф.: ' + trText(offVal)); }
     if (k === 'statuslight') {
         if (offVal == null || isNA(offVal)) return only();
@@ -1054,6 +1119,23 @@ function compareOne(f, oursVal, off, ctx) {
         const st = ourItems.length <= offItems.length ? 'ok' : 'partial';
         return mkRec(f, oursVal, offVal, offVal, st, ['оф. ' + offItems.length + ' поз., у нас ' + ourItems.length], 'оф.: ' + trText(offVal));
     }
+    if (k === 'drinks') {
+        const numeric = /^\s*\d+(?:\s*\([^)]*\))?\s*$/.test(String(oursVal));
+        if (numeric) offVal = getBy(specs, DRINK_COUNT);
+        else {
+        const menu = getBy(specs, DRINK_MENU), milk = getBy(specs, DRINK_MILK);
+        offVal = menu || milk;
+        if (offVal == null || isNA(offVal)) return only();
+        const ours = [...new Map(listParts(oursVal).map(v=>[drinkKey(v),v])).entries()];
+        const official = listParts(offVal);
+        if (!ours.length || !official.length || official.every(v=>/^\d+$/.test(v))) return only();
+        const available = new Set(official.map(drinkKey));
+        const missing = ours.filter(([key])=>!available.has(key)).map(([,v])=>v);
+        const st = !missing.length?'ok':!menu?'partial':missing.length===ours.length?'diff':'partial';
+        return mkRec(f,oursVal,offVal,offVal,st,
+            [...(menu?[]:['Использован отдельный список напитков в одно касание, не полное меню']),...(missing.length?['Не подтверждены: '+missing.join(', ')]:[])], 'Подтверждено '+(ours.length-missing.length)+' из '+ours.length+' напитков');
+        }
+    }
     if (k === 'autoCount' || k === 'drinks') {
         if (offVal == null || isNA(offVal)) return only();
         const m = String(offVal).match(/\((\d+)\)/), o = m ? Number(m[1]) : num1(offVal), u = num1(oursVal);
@@ -1086,19 +1168,35 @@ function compareSpecs(oursMap, sources, isSet, grouped) {
             if (src) Object.keys(grouped[g]).forEach(n => { if (!route[normName(n)]) route[normName(n)] = src; });
         });
     }
-    SPEC_FIELDS.forEach(f => {
+    const actualNames = new Set();
+    const type = !isSet && sources.length === 1 ? modelType(sources[0].model || '') : null;
+    const priority = f => f.type === type || (type==='micro' && f.id.startsWith('m_')) ? 0 : f.type==='any'?1:2;
+    const fields = type && type!=='other' ? [...SPEC_FIELDS].sort((a,b)=>priority(a)-priority(b)) : SPEC_FIELDS;
+    fields.forEach(f => {
         if (seen.has(f.id)) return; seen.add(f.id);
         const oursVal = getBy(oursMap, f.namesOurs);
+        const actualName = f.namesOurs.map(n=>Object.keys(oursMap).find(x=>normName(x)===normName(n) && oursMap[x]!=null && oursMap[x]!=='' )).find(Boolean);
+        if (!isSet && actualName && actualNames.has(normName(actualName))) return;
         if (oursVal == null) return;
         if (SKIP_OURS.some(re => re.test(f.namesOurs[0]))) return;
         let src = sources.find(s => s.found) || null;
         if (route) { const r = route[normName(f.namesOurs[0])]; if (r) src = r; }
         else if (!isSet) { const t = sources.find(s => s.found && modelType(s.model) === f.type); if (t) src = t; }
         let rec = compareOne(f, oursVal, src && src.found ? src.data : null, ctx);
+        // The task specifies the official English menu: use that verified same-model
+        // locale just for this field when the default source differs.
+        let fieldLocale = '';
+        if (f.id==='cf_drinks' && src?.found && (src.activeIndex===0 || rec?.status==='only_ours') && !/^\s*\d+\s*$/.test(oursVal)) {
+            const english = src.variants.find(v=>v.locale==='uk/en' && v.data && getBy(v.data.specs||{}, DRINK_MENU));
+            if (english && english.locale!==src.locale) {
+                const alt = compareOne(f,oursVal,english.data,ctx);
+                if (alt && alt.status!=='only_ours') { rec=alt; fieldLocale=english.locale; rec.notes.push('Список напитков: официальный источник '+english.locale+' (другой регион)'); }
+            }
+        }
         if (isSet && rec && rec.status !== 'ok') {
             for (const s of sources) { if (!s.found || s === src) continue; const alt = compareOne(f, oursVal, s.data, ctx); if (alt && alt.status === 'ok') { rec = alt; src = s; break; } }
         }
-        if (rec) { rec.src = src && src.found ? src.locale : ''; rec.model = src ? src.model : ''; rec.localesFound = src ? src.variants.map(v => v.locale) : []; rec.localesMissing = src ? src.missing.map(v => v.locale) : []; rows.push(rec); }
+        if (rec) { if(actualName) { rec.name=actualName; if(!isSet) actualNames.add(normName(actualName)); } rec.src = fieldLocale || (src && src.found ? src.locale : ''); rec.model = src ? src.model : ''; rec.localesFound = src ? src.variants.map(v => v.locale) : []; rec.localesMissing = src ? src.missing.map(v => v.locale) : []; rows.push(rec); }
     });
     return rows;
 }
@@ -1319,7 +1417,7 @@ function highlightCard(rows) {
         row.querySelectorAll('.nc-inline').forEach(n => n.remove());
         const n = row.querySelector('.characteristics__name'); if (!n) return;
         const name = textOf(n).replace(/:$/, ''), f = findField(name);
-        const rec = rows.find(r => (f && r.id === f.id) || normName(r.name) === normName(name));
+        const rec = rows.find(r => normName(r.name) === normName(name)) || rows.find(r => f && r.id === f.id);
         if (!rec || rec.status === 'only_ours') return;
         row.classList.add(rec.status === 'diff' ? 'nc-row-diff' : rec.status === 'partial' ? 'nc-row-partial' : 'nc-row-ok');
         n.appendChild(makeInline(rec));
@@ -1360,7 +1458,7 @@ function highlightCompare(parsed, items) {
         const f = findField(pr.name);
         pr.cells.forEach((cell, i) => {
             const it = items[i]; if (!it) return;
-            const rec = it.rows.find(r => (f && r.id === f.id) || normName(r.name) === normName(pr.name));
+            const rec = it.rows.find(r => normName(r.name) === normName(pr.name)) || it.rows.find(r => f && r.id === f.id);
             if (!rec || rec.status === 'only_ours') return;
             cell.classList.add(rec.status === 'diff' ? 'nc-cell-diff' : rec.status === 'partial' ? 'nc-cell-partial' : 'nc-cell-ok');
             cell.appendChild(makeInline(rec));
@@ -1648,4 +1746,4 @@ async function runNow() { $('nc-panel').classList.add('open'); if (location.path
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "NEFF", "id": "nc", "accent": "#ae2033", "ink": "#321820", "light": false, "legacy": false, "version": "1.2.2", "file": "neff-spec-checker.user.js"});
+})({"brand": "NEFF", "id": "nc", "accent": "#ae2033", "ink": "#321820", "light": false, "legacy": false, "version": "1.2.3", "file": "neff-spec-checker.user.js"});
