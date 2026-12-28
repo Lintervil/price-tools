@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kuppersberg: сверка характеристик (russia ↔ official)
 // @namespace    kuppers-russia.spec-checker
-// @version      1.8.2
+// @version      1.8.3
 // @description  Сверяет характеристики kuppers-russia.ru с kuppersberg.ru. Исправлен поиск моделей вытяжек: F 603 W, INLINEA 52 Inox и т.п. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @updateURL    https://lintervil.github.io/price-tools/scripts/kuppersberg-spec-checker.user.js
@@ -25,7 +25,7 @@
 (function () {
 'use strict';
 
-const SCRIPT_VERSION = '1.8.2';
+const SCRIPT_VERSION = '1.8.3';
 const OFFICIAL_ORIGIN = 'https://kuppersberg.ru';
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const GM_FETCH_TIMEOUT = 12000;
@@ -1416,7 +1416,6 @@ init();
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -1460,4 +1459,4 @@ init();
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Kuppersberg", "id": "kb", "accent": "#805838", "ink": "#352b28", "light": true, "legacy": true, "version": "1.8.2", "file": "kuppersberg-spec-checker.user.js"});
+})({"brand": "Kuppersberg", "id": "kb", "accent": "#805838", "ink": "#352b28", "light": true, "legacy": true, "version": "1.8.3", "file": "kuppersberg-spec-checker.user.js"});
