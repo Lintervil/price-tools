@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ASKO: сверка характеристик (russia ↔ official)
 // @namespace    asko-russia.spec-checker
-// @version      2.10.2
+// @version      2.10.3
 // @description  v2.10.1: Исправлены сопоставления мощности 400 Вт, верхней границы температуры, числа ящиков морозилки и выдвижного деревянного подноса. v2.9.6: Исправлены составные поля предупреждений/контейнеров, числовые параметры и характеристики вакууматора/подогревателя. v2.9.2: Добавлен прямой адрес карточки OCSM8478GG, если поиск ASKO не выдаёт модель. v2.9.1: Исправлено сопоставление освещения духовки: «2 галогенных» распознаётся как двойная галогенная подсветка. v2.9.0: ВОССТАНОВЛЕНО сопоставление программ духовки/стирки/сушки по спискам оф. (токены + точные алиасы), нейтральный статус «нет на оф, не нашёл» вместо красного, подсветка совпавшего пункта списка в попапе. Сохранены правки 2.8.0: пар/накипь/телескопы/освещение духовки. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @match        https://asko-russia.ru/*
@@ -20,7 +20,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const SCRIPT_VERSION = '2.10.2';
+const SCRIPT_VERSION = '2.10.3';
 const OFFICIAL_ORIGIN = 'https://ru.asko.com';
 const GM_FETCH_TIMEOUT = 12000;
 const OVERALL_TIMEOUT = 45000;
@@ -1608,7 +1608,6 @@ init();
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -1652,4 +1651,4 @@ init();
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "ASKO", "id": "ak", "accent": "#906431", "ink": "#242629", "light": false, "legacy": false, "version": "2.10.2", "file": "asko-russia-spec-checker.user.js"});
+})({"brand": "ASKO", "id": "ak", "accent": "#906431", "ink": "#242629", "light": false, "legacy": false, "version": "2.10.3", "file": "asko-russia-spec-checker.user.js"});
