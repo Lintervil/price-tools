@@ -669,7 +669,7 @@
         </li>
       </ul>
       <div class="instruction-note">
-        <strong>Важно для Chrome / Edge:</strong> включите <strong>«Режим разработчика»</strong> на странице <code>chrome://extensions</code> (или тумблер <strong>«Разрешить пользовательские скрипты»</strong> в свойствах Tampermonkey). Без этого скрипты устанавливаются, но не запускаются.
+        <strong>Важно для Chrome / Edge:</strong> включите <strong>«Режим разработчика»</strong> на странице <code>chrome://extensions</code> (или тумблер <strong>«Разрешить пользовательские скрипты»</strong> в свойствах Tampermonkey). Без этого скрипты устанавливаются, но не запускаются. Если окно установки не появилось, нажмите «Скачать файл» или скопируйте ссылку и откройте Tampermonkey → Панель управления → Утилиты → Импорт из URL.
       </div>
     </section>
 
@@ -724,6 +724,7 @@
       <div class="modal-body" id="modalContent"></div>
       <div class="modal-footer">
         <button type="button" id="modalCloseFooter" class="btn-secondary">Закрыть</button>
+        <button type="button" id="modalDownloadBtn" class="btn-guide">Скачать файл .user.js</button>
         <a id="modalInstallBtn" class="btn-install" href="#" target="_blank" rel="noopener">
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
@@ -756,7 +757,8 @@
         id: 'philips-tv-spec', cat: 'spec',
         title: 'Philips-TV: Сверка характеристик',
         domain: 'philips-tv.ru ↔ Philips, Samsung, LG, TCL',
-        version: '4.3.0', updated: '28.12.2026', fresh: true,
+        version: '4.3.1', updated: '28.12.2026', fresh: true,
+        installUrl: 'https://raw.githubusercontent.com/Lintervil/price-tools/main/scripts/Philips-cpec-checker.user.js',
         url: './scripts/Philips-cpec-checker.user.js',
         desc: 'Сверка телевизоров с официальными характеристиками. В редакторе Битрикса: якоря к полям, сравнение значений, копирование и отметки проверки.',
         keywords: 'philips philips-tv samsung lg tcl телевизоры сверка характеристики битрикс админка исправления',
@@ -1132,7 +1134,8 @@
         <p class="card-desc">${s.desc}</p>
         ${noticeHTML(s)}
         <div class="card-buttons">
-          <a class="btn-install" href="${s.url}" target="_blank" rel="noopener">${ICONS.download}<span>Установить / Обновить</span></a>
+          <a class="btn-install" href="${s.installUrl || s.url}" target="_blank" rel="noopener">${ICONS.download}<span>Установить / Обновить</span></a>
+          <button type="button" class="btn-guide" data-download="${s.url}" title="Скачать файл .user.js">${ICONS.download}<span>Скачать файл</span></button>
           <button type="button" class="btn-guide" data-guide-id="${s.id}" aria-haspopup="dialog">${ICONS.book}<span class="btn-label">Инструкция</span></button>
           <button type="button" class="btn-copy" data-copy="${s.url}" title="Скопировать ссылку на скрипт" aria-label="Скопировать ссылку: ${s.title}">${ICONS.copy}</button>
         </div>
@@ -1246,14 +1249,15 @@
     }
 
     function openModal(id, trigger) {
-      const s = SCRIPTS.find(x => s.id === id);
+      const s = SCRIPTS.find(x => x.id === id);
       if (!s) return;
       const g = s.guide;
 
       lastTrigger = trigger || null;
       modalTitle.textContent = s.title + (s.version ? ` (v${s.version})` : '');
       modalBadge.textContent = s.domain;
-      modalInstallBtn.href = s.url;
+      modalInstallBtn.href = s.installUrl || s.url;
+      $('#modalDownloadBtn').dataset.download = s.url;
 
       const stepsHtml = g.steps.map((step, i) => `
         <li class="guide-step">
@@ -1296,12 +1300,15 @@
     }
 
     grid.addEventListener('click', (e) => {
+      const fileBtn=e.target.closest('[data-download]');
+      if(fileBtn) { downloadScript(fileBtn); return; }
       const guideBtn = e.target.closest('[data-guide-id]');
       if (guideBtn) { openModal(guideBtn.dataset.guideId, guideBtn); return; }
       const copyBtn = e.target.closest('[data-copy]');
       if (copyBtn) copyLink(copyBtn.dataset.copy);
     });
 
+    $('#modalDownloadBtn').addEventListener('click',e=>downloadScript(e.currentTarget));
     modalCloseBtn.addEventListener('click', closeModal);
     modalCloseFooter.addEventListener('click', closeModal);
     modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
@@ -1328,6 +1335,24 @@
       toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
     }
 
+    async function downloadScript(button) {
+      const url=new URL(button.dataset.download,location.href);
+      const filename=url.pathname.split('/').pop();
+      if(url.origin!==location.origin || !/\.user\.js$/i.test(filename)) return showToast('Некорректная ссылка на файл');
+      button.disabled=true;
+      try {
+        const response=await fetch(url.href,{cache:'no-cache'});
+        if(!response.ok) throw new Error('HTTP '+response.status);
+        const source=await response.text();
+        if(!source.trimStart().startsWith('// ==UserScript==') || !source.includes('// ==/UserScript==')) throw new Error('Не получен скрипт');
+        const blobURL=URL.createObjectURL(new Blob([source],{type:'application/octet-stream'}));
+        const a=document.createElement('a');a.href=blobURL;a.download=filename;document.body.append(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(blobURL),30000);
+        showToast('Файл скачивается. Импортируйте его в Tampermonkey.');
+      } catch(error) {
+        showToast('Не удалось скачать файл. Скопируйте ссылку для импорта в Tampermonkey.');
+      } finally { button.disabled=false; }
+    }
     async function copyLink(url) {
       const abs = new URL(url, location.href).href;
       try {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Philips-TV: сверка характеристик PRO
 // @namespace    philips-tv.spec-checker
-// @version      4.3.0
+// @version      4.3.1
 // @updateURL    https://lintervil.github.io/price-tools/scripts/Philips-cpec-checker.user.js
 // @downloadURL  https://lintervil.github.io/price-tools/scripts/Philips-cpec-checker.user.js
 // @description  Сверка телевизоров Philips, Samsung, LG и TCL: Next.js Flight, логика наличия, второй официальный источник, компактная подсветка, CSV/JSON, диагностика. Навигация по моделям и характеристикам, сворачивание отчёта.
@@ -45,14 +45,14 @@
        01. НАСТРОЙКИ
     ========================================================= */
 
-    const VERSION = '4.3.0';
+    const VERSION = '4.3.1';
 
     const bxAdmin = location.pathname === '/bitrix/admin/iblock_element_edit.php' &&
         new URLSearchParams(location.search).get('IBLOCK_ID') === '1110';
     if (location.pathname.startsWith('/bitrix/') && !bxAdmin) return;
 
     const CONFIG = {
-        cachePrefix: 'pt390_',
+        cachePrefix: 'pt431_',
         cacheTTL: 12 * 60 * 60 * 1000,
         requestTimeout: 16000,
         readerTimeout: 35000,
@@ -368,7 +368,7 @@
         samsung:
             /\b((?:LH|QE|UE|GU|TQ|GQ|UA|LS|QN)\d{2,3}[A-Z0-9]{4,16})\b/i,
         lg:
-            /\b((?:OLED\d{2,3}|QNED\d{2,3}|\d{2,3}(?:QNED|NANO|UR|UQ|UP|UM|UN|SM|SK|SJ|ART|UT|NU|UA|QN|LX|LR|LM|UK|UJ|UHD|NQ))[A-Z0-9]{2,14})\b/i,
+            /\b((?:OLED\d{2,3}|QNED\d{2,3}|\d{2,3}(?:MRGB|QNED|NANO|UR|UQ|UP|UM|UN|SM|SK|SJ|ART|UT|NU|UA|QN|LX|LR|LM|UK|UJ|UHD|NQ))[A-Z0-9]{2,14})\b/i,
         tcl:
             /\b(\d{2,3}(?:RM|[CPVXSAQM])\d[A-Z0-9]{1,8}(?:[ -]PRO)?)\b/i
     };
@@ -447,7 +447,7 @@
     ========================================================= */
 
     const SKIP =
-        /^(ean13|глав склад|новинка|sale|ym|seo|маржа|аксессуары|к этой модели|похожие модели|фотографии|видео$|документация|описание|иконки|лейблы|бренд|производитель$|марка$|модель$|_unid|стоимость доставки|склад|я\.маркет|поисковой индекс|артикул|видеообложка|мрц|оценка|полный обзор|популярные|основные преимущества|символьный код|сортировка|активность|линейка|интерьерная серия)/i;
+        /^(ean13|глав склад|новинка|sale|ym|seo|маржа|аксессуары|к этой модели|похожие модели|фотографии|видео$|документация|описание|иконки|лейблы|бренд|производитель$|марка$|модель$|_unid|стоимость доставки|склад|я\.маркет|поисковой индекс|артикул|видеообложка|мрц|оценка|полный обзор|популярные|основные преимущества|символьный код|сортировка|активность|интерьерная серия)/i;
 
     // Битрикс. Работаем только с элементами формы. Не вызываем submit или сохранение.
     let bxUndo = [];
@@ -537,6 +537,7 @@
     function bxText(row) {
         const s = clean(row.off), n = keyNorm(row.name);
         const num = v => String(Number(v.toFixed(5)));
+        if (['vrr_range','dlg_rate'].includes(identifyField(row.name)?.id)) { const hz=maxRefresh(s); return hz==null?undefined:String(hz); }
         if (/^разрешение экрана$/.test(n)) return parseResolution(s)?.join(' х ');
         if (/^контрастность$/.test(n) && /^\d{1,3}(?:[ ,]\d{3})+:1$|^\d+:1$/.test(s)) return s.replace(/[ ,]/g,'');
         if (/^габариты.*,\s*см$/.test(n) && /^[\d.,\sхx×]+(?:mm|мм|см|cm)$/i.test(s))
@@ -930,7 +931,7 @@
             'backlight type'
         ]],
         ['view_angle', 'Угол обзора', 'number', [
-            'viewing angle',
+            'viewing angle','Viewing Angle (H/V)','Угол обзора, °','Угол обзора (Г/В)','Угол обзора, ° (горизонталь/ вертикаль)',
             'зрителен ъгъл'
         ]],
         ['resolution_rate', 'Разрешение - частота обновления', 'list', [
@@ -1140,7 +1141,7 @@
         ['hdmi_arc', 'HDMI ARC', 'arc', [
             'hdmi с каналом возврата звука',
             'обратный звуковой канал (hdmi)',
-            'audio return channel',
+            'audio return channel','HDMI Audio Return Channel',
             'hdmi earc'
         ]],
         ['hdcp', 'HDCP', 'text', [
@@ -1190,7 +1191,7 @@
         ['gamebar', 'Игровая панель', 'feature', [
             'панель управления игрой',
             'game bar',
-            'gaming bar',
+            'gaming bar','Gaming Control Bar','Gamebar','Игровая панель (Game Bar)','Game Dashboard','Игровая панель Game Bar',
             'гейминг лента за управление'
         ]],
         ['allm', 'ALLM', 'feature', [
@@ -1240,13 +1241,13 @@
         // ЭНЕРГОПОТРЕБЛЕНИЕ
         ['energy_sdr', 'Энергетический класс для SDR', 'text', [
             'energy class for sdr',
-            'energy efficiency class (sdr)',
+            'energy efficiency class (sdr)', 'Energy efficiency class for SDR', 'Класс энергоэффективности SDR','Класс энергоэффективности (SDR)','Класс энергоэффективности в режиме SDR',
             'енергиен клас за sdr'
         ]],
         ['energy_hdr', 'Энергетический класс для HDR', 'text', [
             'класс энергии для hdr',
             'energy class for hdr',
-            'energy efficiency class (hdr)',
+            'energy efficiency class (hdr)', 'Класс энергоэффективности HDR','Класс энергоэффективности (HDR)',
             'енергиен клас за hdr'
         ]],
         ['energy_class', 'Класс энергоэффективности', 'text', [
@@ -1264,7 +1265,7 @@
         ['network_standby', 'Потребление в сетевом режиме ожидания', 'power', [
             'энергопотребление в сетевом режиме ожидания', 'networked standby mode power demand',
             'power consumption in networked standby',
-            'networked standby power consumption'
+            'networked standby power consumption','Networked standby mode'
         ]],
         ['max_power', 'Максимальная потребляемая мощность', 'power', [
             'энергопотребление (макс.)',
@@ -1299,7 +1300,7 @@
             'energy saving features'
         ]],
         ['light_sensor', 'Датчик освещенности', 'feature', [
-            'ambient light sensor',
+            'ambient light sensor','Eco Sensor','Эко сенсор','Эко-сенсор',
             'light sensor'
         ]],
 
@@ -1309,14 +1310,14 @@
             'размер с подставкой (шxвxг)',
             'размеры с подставкой (шxвxг)',
             'телевизор с подставкой (ш x в x г)',
-            'dimensions with stand',
+            'dimensions with stand','TV with stand (W x H x D)','TV with stand (WxHxD)',
             'set dimensions with stand'
         ]],
         ['dims_no_stand', 'Размеры без подставки', 'dimensions', [
             'габариты без подставки',
             'размер без подставки (шxвxг)',
             'телевизор без подставки (ш x в x г)',
-            'dimensions without stand',
+            'dimensions without stand','TV without stand (W x H x D)','TV without stand (WxHxD)',
             'set dimensions without stand'
         ]],
         ['dims_pack', 'Размеры в упаковке', 'dimensions', [
@@ -1324,21 +1325,21 @@
             'размеры в упаковке (шxвxг)',
             'размер в упаковке (шxвxг)',
             'упаковочная коробка (ш x в x г)',
-            'packaging dimensions'
+            'packaging dimensions','Package carton (W x H x D)'
         ]],
         ['width', 'Ширина телевизора', 'length', [
-            'ширина устройства',
+            'ширина','ширина, см','ширина устройства',
             'ширина без подставки',
             'set width',
             'width of device'
         ]],
         ['height', 'Высота телевизора', 'length', [
-            'высота устройства',
+            'высота','высота, см','высота устройства',
             'высота без подставки',
             'set height'
         ]],
         ['depth', 'Глубина телевизора', 'length', [
-            'глубина устройства',
+            'глубина','глубина, см','глубина устройства',
             'глубина без подставки',
             'set depth'
         ]],
@@ -1358,14 +1359,14 @@
             'вес телевизора без подставки',
             'вес изделия',
             'product weight',
-            'weight without stand',
+            'weight without stand','Weight of TV without stand',
             'тегло на изделието'
         ]],
         ['weight_stand', 'Вес с подставкой', 'weight', [
             'вес телевизора с подставкой',
             'product weight (+stand)',
             'product weight with stand',
-            'weight with stand'
+            'weight with stand','Weight of TV with stand'
         ]],
         ['weight_pack', 'Вес в упаковке', 'weight', [
             'вес, включая упаковку.',
@@ -1423,17 +1424,17 @@
     FIELD_DEFINITIONS.push(
         ['hva_matrix','Технология панели HVA','text',[]],
         ['dts_virtual','DTS Premium Sound','text',[]],
-        ['filmmaker','Режиссёрский режим','feature',['Filmmaker Mode','Filmmaker Mode™']],
+        ['filmmaker','Режиссёрский режим','feature',['Filmmaker Mode','Filmmaker Mode™','Режим Режиссер','Режим режиссера','Режим FILMMAKER MODE']],
         ['image_modes','Режимы изображений','number',['Режимы изображений, шт','Количество режимов изображения']],
         ['upscale','Масштабирование изображения','text',['Масштабирование изображения (ИИ)','AI Upscaling']],
         ['dimming','Микрозатемнение','text',['Микро затемнение','Micro Dimming']],
-        ['motion_processing','Улучшение динамического изображения','text',['Улучшение плавности передачи движения']],
+        ['motion_processing','Улучшение динамического изображения','text',['Улучшение плавности передачи движения','Motion Processing','Motion Enhancement','Motion Rate','Motion Clarity','Motion Xcelerator']],
         ['antiglare','Безбликовый экран','text',['Антибликовое покрытие']],
         ['tone_mapping','Динамическое отображение тонов','feature',['Dynamic Tone Mapping']],
         ['airplay_tv','Поддержка Apple AirPlay','feature',['Работает с Apple AirPlay','AirPlay','Apple AirPlay']],
         ['chatbot_tv','ИИ Чатбот','feature',['AI Чатбот','AI Chatbot']],
         ['shield_tv','Технология LG Shield','feature',['LG Shield']],
-        ['bt_audio','Передача звука по Bluetooth','feature',['Bluetooth Audio']],
+        ['bt_audio','Передача звука по Bluetooth','feature',['Bluetooth Audio','Bluetooth Audio Playback','Bluetooth Ses Oynatma']],
         ['rf_count','Вход RF','count',['Вход для антены/кабеля (RF)','Вход для антенны/кабеля (RF)']],
         ['ci_count','CI-слот','count',['CI слот','CI-слот, шт.','CI Slot']],
         ['lan_count','Ethernet-вход, шт.','count',['Ethernet-вход','Ethernet-вход, шт']],
@@ -1441,7 +1442,14 @@
         ['voice_clarity','Алгоритм обработки голоса','text',['Алгоритм обработки голоса (Clear Voice Pro)']],
         ['analog_tv','Аналоговый тюнер','feature',['Аналоговый ТВ-прием']],
         ['google_cast','Google Cast','feature',['Поддержка Google Cast']],
-        ['vrr_range','Переменная частота обновления, Гц','text',['VRR Range']],
+        ['vrr_range','Переменная частота обновления, Гц','maxhz',['VRR Range','VRR (Hz)','VRR Refresh Rate','Variable Refresh Rate (Hz)','Maximum VRR','Максимальная частота VRR','Диапазон VRR']],
+        ['dlg_rate','Технология DLG, Гц','hz',['DLG','DLG (Hz)','DLG Refresh Rate','Dual Line Gate','Технология DLG']],
+        ['art_store','Магазин Искусства','feature',['Art Store','Samsung Art Store','Магазин произведений искусства']],
+        ['karaoke_mic','Караоке микрофон','feature',['Karaoke Mic','Karaoke Microphone','Караоке-микрофон','Микрофон для караоке']],
+        ['game_optimizer','Оптимизация игры','feature',['Game Optimizer','Оптимизатор игр','Оптимизация игр','Game Optimiser','Game Optimizer (Game Dashboard)','Game Dashboard & Optimizer']],
+        ['accessibility_vision','Поддержка слабовидящих','list',['Low Vision Support','Accessibility - Low Vision Support','Accessibility – Low Vision Support','Поддержка людей с нарушениями зрения']],
+        ['hdmi_input_rate','Максимальная частота входа HDMI','text',['HDMI Maximum Input Rate','HDMI (High Frame Rate)','HDMI макс. значение Input Rate']],
+        ['hdmi_version','Версия HDMI','text',['HDMI Version']],
         ['pixel_pitch','Шаг пикселей','text',['Шаг пикселей (по горизонтали х по вертикали)']],
         ['response_ms','Время отклика','number',['Время отклика, мс','Response Time (ms)']],
         ['operation_time','Режим работы','text',['Время работы','Operation Hour Support']],
@@ -1453,14 +1461,15 @@
         'Синхронизация звука (LG Sound Sync)','Одновременный аудио-выход','Автовыключение питания',
         'Поддержка крепления без зазора','Поддержка дополнительных рамок (The Frame)','Режим «Кино»',
         'Режим «Картина»','Датчик движения (в режиме «Картина»)','Samsung Q-Symphony','Технология Multiroom Link']) {
-        FIELD_DEFINITIONS.push(['tv_' + keyNorm(name), name, 'feature', []]);
+        const accessAliases = {'Высокий контраст':['High Contrast'], 'Оттенки серого':['Grayscale','Greyscale','Черно-белый режим','Чёрно-белый режим'], 'Инверсия цветов':['Color Inversion','Colour Inversion','Invert Colors','Invert Colours','Инверсия цвета']};
+        FIELD_DEFINITIONS.push(['tv_' + keyNorm(name), name, 'feature', accessAliases[name]||[]]);
     }
 
     FIELD_DEFINITIONS.push(
-        ['tcl_family','Линейка','text',[]],
+        ['tcl_family','Линейка','text',['Family','Семейство']],
         ['tcl_year','Год модели','text',[]],
         ['tcl_color','Цветовая гамма','text',[]],
-        ['tcl_shape','Плоский / изогнутый','text',[]],
+        ['tcl_shape','Плоский / изогнутый','text',['Flat/Curved','Flat / Curved','Flat or Curved','Плоский/изогнутый']],
         ['tcl_quick','Быстрые настройки','feature',[]],
         ['tcl_hlg','Регулировка HLG (Hybrid Log Gamma)','feature',[]],
         ['tcl_imax','IMAX Enhanced','feature',[]],
@@ -1550,7 +1559,7 @@
         if (/^энергопотребление в выключенном состоянии(, вт)?$/.test(n)) return FIELD_BY_ID.get('off_power');
         if (/^(?:энергопотребление|потребление) в сетевом режиме ожидания(, вт)?$/.test(n)) return FIELD_BY_ID.get('network_standby');
         if (/^энергопотребление в режиме ожидания(, вт)?$/.test(n)) return FIELD_BY_ID.get('standby_power');
-        const bare = n.replace(/,\s*(?:гц|кг|мм|см|вт|гб|дб|шт\.?)$/, '');
+        const bare = n.replace(/,\s*(?:гц|кг|мм|см|вт|гб|дб|°|шт\.?)$/, '');
         if (FIELD_MAP.has(bare)) return FIELD_MAP.get(bare);
 
         const rules = [
@@ -2556,10 +2565,12 @@
         };
         if (info.specTag === model.match(/^\d+/)?.[0]) add('Диагональ экрана',info.specTag+'"','specTag');
         const title = info.productTitle || '';
+        const screen=get('Screen Type','Тип экрана');
+        if (screen) add('Тип экрана',screen,'Screen Type');
         if (/Mini[ -]LED/i.test(title)) {
-            add('Тип подсветки','Mini LED','productTitle');
-            add('Тип экрана','Mini LED','productTitle');
-        } else if (/\bQLED\b/i.test(title)) add('Тип экрана','QLED','productTitle');
+            add('Тип подсветки',/QD[ -]?Mini[ -]?LED/i.test(title)?'QD-Mini LED':'Mini LED','productTitle');
+            if(!screen) add('Тип экрана','Mini LED','productTitle');
+        } else if (!screen && /\bQLED\b/i.test(title)) add('Тип экрана','QLED','productTitle');
         const map = {
             'Линейка':['Family'], 'Год модели':['Year','Год'], 'Серия':['Series','Серия'],
             'Цветовая гамма':['Color Gamut','Цветовая гамма'], 'Операционная система':['Operation System','Операционная система'],
@@ -2581,7 +2592,28 @@
         const refresh = get('Refresh Rate','Частота обновления');
         add('Частота обновления',refresh.match(/^(\d+\s*(?:Hz|Гц))(?:$|\s*\()/i)?.[1],refresh);
         if (/\bVRR\b/i.test(refresh)) add('Переменная частота обновления','Да',refresh);
-        if (yes('Game Master')) add('Панель управления игрой','Game Master','Game Master');
+        const dlg = get('DLG','DLG (Hz)','DLG Refresh Rate','Dual Line Gate','Технология DLG');
+        if (dlg) add('Технология DLG, Гц',dlg,'DLG');
+        const dlgInRefresh=refresh.match(/(\d{2,3})\s*(?:Hz|Гц)\s*(?:\(\s*)?(?:DLG|Dual Line Gate)\b|(?:DLG|Dual Line Gate)\s*[:=]?\s*(\d{2,3})\s*(?:Hz|Гц)/i);
+        if(dlgInRefresh) add('Технология DLG, Гц',(dlgInRefresh[1]||dlgInRefresh[2])+' Гц',refresh);
+        const vrr = get('VRR Range','VRR Refresh Rate','Variable Refresh Rate (Hz)','VRR');
+        if (maxRefresh(vrr)!=null) add('Переменная частота обновления, Гц',vrr,'VRR Range');
+        const vrrInRefresh=refresh.match(/VRR\s*[:=]?\s*(\d{2,3}(?:\s*[-–—]\s*\d{2,3})?)\s*(?:Hz|Гц)/i) ||
+            refresh.match(/(\d{2,3}(?:\s*[-–—]\s*\d{2,3})?)\s*(?:Hz|Гц)\s+VRR\b/i);
+        if(vrrInRefresh) add('Переменная частота обновления, Гц',vrrInRefresh[1]+' Гц',refresh);
+        if (yes('Game Bar','Gaming Bar')) add('Игровая панель','Да','Game Bar');
+        // Game Master is a suite, not proof of a particular Game Bar or Game Optimizer.
+        if (get('Game Optimizer')) add('Оптимизация игры',get('Game Optimizer'),'Game Optimizer');
+        for (const [label,keys] of [
+            ['Процессор',['Picture Processor','Processor','Picture Engine']],
+            ['Улучшение динамического изображения',['Motion Processing','MEMC','Motion Clarity']],
+            ['Режиссёрский режим',['Filmmaker Mode']],
+            ['Цвет подставки',['Stand Color','Stand Colour']],
+            ['Угол обзора, °',['Viewing Angle','Viewing Angle (H/V)']],
+            ['Передача звука по Bluetooth',['Bluetooth Audio','Bluetooth Audio Playback']],
+            ['Класс энергоэффективности SDR',['Energy Efficiency Class (SDR)','Energy Efficiency Class for SDR']],
+            ['Датчик освещенности',['Ambient Light Sensor','Light Sensor']]
+        ]) add(label,get(...keys),keys.find(k=>specs.has(k)));
         if (yes('Google Assistant Built-in','Google Ассистент')) add('Голосовой помощник','Google Ассистент','Google Assistant');
         if (yes('Dolby Atmos')) add('Кодек','Dolby Atmos','Dolby Atmos');
         const audio = get('Audio Power','Мощность звука');
@@ -2596,10 +2628,11 @@
         ].filter(Boolean).join('; ');
         add('Поддержка HDR',hdr.replace(/,\s*/g,'; ').replace(/HDR 10/g,'HDR10'),'HDR');
         const hdmi = get('HDMI Version');
-        const arc = yes('HDMI2.1 (eARC&ARC)','HDMI 2.1 (eARC / ARC)','eARC&ARC');
+        const arc = yes('HDMI2.1 (eARC&ARC)','HDMI2. 1 (eARC&ARC)','HDMI 2.1 (eARC / ARC)','eARC&ARC');
         const version = hdmi.match(/^HDMI\s*(\d\.\d)(?:\*(\d+))?$/i);
         if (version?.[2]) add('Количество разъемов HDMI',version[2],hdmi);
-        if (version || yes('HDMI2.1 (eARC&ARC)','HDMI 2.1 (eARC / ARC)')) add('Характеристики HDMI','HDMI '+(version?.[1]||'2.1')+(arc?' (eARC/ARC)':''),'HDMI Version / ARC');
+        if(arc) add('HDMI с каналом возврата звука','eARC/ARC','HDMI2.1 (eARC&ARC)');
+        if (version || arc) add('Характеристики HDMI','HDMI '+(version?.[1]||'2.1')+(arc?' (eARC/ARC)':''),'HDMI Version / ARC');
         if (yes('AMD FreeSync Premium Pro')) add('Технология FreeSync AMD','FreeSync Premium Pro','AMD FreeSync Premium Pro');
         const bright = get('Brightness (nits)','System Brightness','Яркость экрана');
         add('Яркость экрана',bright.replace(/nits?\s*\(Peak\)/i,'нит (пиковая)'),'Brightness');
@@ -2619,7 +2652,7 @@
             ['dims_no_stand','Set Size without Stand (WxHxD)','Размер без подставки (мм)'],
             ['dims_pack','Package Dimensions (LxWxH)','Размер упаковки (мм)']
         ]) {
-            const value = get(key+' (mm)',key,ru);
+            const value = get(key+' (mm)',key+'(mm)',key,ru);
             const m = value.match(/^([\d.,]+)\s*[*×x]\s*([\d.,]+)\s*[*×x]\s*([\d.,]+)(?:\s*\(mm\))?(?:\s*\(with out [^)]+\))?$/i);
             if (!m) continue;
             const parts = m.slice(1);
@@ -2764,7 +2797,7 @@
         const get = name => fields.find(f => keyNorm(f.originalName) === keyNorm(name));
         const add = (name, value, sources) => {
             const def = identifyField(name);
-            if (!value || fields.some(f => def ? f.id === def.id : keyNorm(f.originalName) === keyNorm(name))) return;
+            if (!value || fields.concat(extra).some(f => def ? f.id === def.id : keyNorm(f.originalName) === keyNorm(name))) return;
             extra.push({id:def?.id || '', canonical:def?.title || name, originalName:name,
                 type:def?.type || 'text', value, code:'', source:brand.toUpperCase() + ' · ' + sources.join(' / ')});
         };
@@ -2774,7 +2807,37 @@
                 if (f && !f.id) Object.assign(f,{id,type:def.type,canonical:def.title});
             }
         }
-        if (brand !== 'lg') return fields;
+        for(const f of fields.filter(x=>/^(?:game optimizer \(game dashboard\)|game dashboard & optimizer)$/i.test(clean(x.originalName)))) {
+            if(featureBoolean(f.value)===true) add('Игровая панель','Да',[f.originalName]);
+        }
+        // Accessibility is often one explicit list; never interpret absence as 'нет'.
+        for (const f of fields.filter(x=>x.id==='accessibility_vision')) {
+            const entries=splitOfficialList(f.value).map(keyNorm);
+            for (const [label,aliases] of [
+                ['Высокий контраст',['High Contrast','Высокий контраст']],
+                ['Оттенки серого',['Grayscale','Greyscale','Оттенки серого','Черно-белый режим']],
+                ['Инверсия цветов',['Color Inversion','Colour Inversion','Invert Colors','Инверсия цвета','Инверсия цветов']]
+            ]) if(aliases.some(alias=>entries.includes(keyNorm(alias)))) add(label,'Да',[f.originalName+' — '+f.value]);
+        }
+        for(const f of fields.filter(x=>x.id==='eco')) {
+            if(splitOfficialList(f.value).some(v=>/^(?:light sensor|ambient light sensor|датчик освещенности|датчик света)$/i.test(keyNorm(v)))) add('Датчик освещенности','Да',[f.originalName+' — '+f.value]);
+        }
+        for(const f of fields.filter(x=>x.id==='stand_type')) {
+            const color=clean(f.value).match(/^(black|silver|white|grey|gray|черный|чёрный|белый|серебристый|серый)(?:\s|$)/i);
+            if(color) add('Цвет подставки',color[1],[f.originalName+' — '+f.value]);
+        }
+        // Separate axes derived only from explicitly without-stand dimensions.
+        for (const dim of fields.filter(x=>x.id==='dims_no_stand')) {
+            let value=dim.value;
+            if (/^(?:samsung|lg)$/.test(brand) && /^[\d.,\sхx×]+$/i.test(value) && nums(value).length===3 && firstNum(value)>=300)
+                value+=' мм'; // these official WxHxD tables are in millimetres
+            const parts=dimensions(value);
+            if(parts) ['width','height','depth'].forEach((id,i)=>add(FIELD_BY_ID.get(id).title,parts[i]+' мм',[dim.originalName+' — '+dim.value]));
+        }
+        // A labelled VRR field with a numeric value is distinct from a yes/no flag.
+        for(const f of fields.filter(x=>x.id==='vrr')) if(maxRefresh(f.value)!=null)
+            add('Переменная частота обновления, Гц',f.value,[f.originalName]);
+        if (brand !== 'lg') return fields.concat(extra);
         const yes = key => featureBoolean(get(key)?.value) === true;
         const combine = (name, pairs) => {
             const present = pairs.filter(([key]) => yes(key));
@@ -2784,9 +2847,7 @@
         combine('Дополнительно',[['Kulaklık Çıkışı','Выход для наушников'],['Dijital Ses Çıkışı (Optik)','Оптический выход']]);
         if (/^EVET\s*\(CI\+\s*1[.,]4\b/i.test(get('CI Slot')?.value))
             add('Разъем для карточки CI+(1.4)','Есть',['CI Slot']);
-        const dims = fields.find(f=>f.id==='dims_no_stand');
-        const parts = dims?.value.match(/^([\d.,]+)\s*[x×х]\s*([\d.,]+)\s*[x×х]\s*([\d.,]+)\s*(mm|мм)$/i);
-        if (parts) ['width','height','depth'].forEach((id,i)=>add(FIELD_BY_ID.get(id).title,parts[i+1]+' мм',[dims.originalName]));
+        
         return fields.concat(extra);
     }
 
@@ -2813,7 +2874,29 @@
         if (brand !== 'philips') parseTVSpecs(page.doc, collector, brand);
         if (brand === 'tcl') parseTCLHeadings(page.doc, collector, page.tclInfo);
 
+        if (brand==='philips') {
+            const title=clean(page.doc.querySelector('h1')?.textContent||page.doc.title);
+            const modelTitle=clean(page.doc.title);
+            if(/QD[ -]?Mini[ -]?LED/i.test(title+' '+modelTitle)) {
+                if(!collector.fields.some(f=>f.id==='panel')) collector.add({name:'Тип экрана',value:'QD-Mini LED',source:'Philips · название товара '+modelTitle});
+                if(!collector.fields.some(f=>f.id==='backlight')) collector.add({name:'Тип подсветки',value:'Mini LED',source:'Philips · название товара '+modelTitle});
+            } else if(/\bOLED\b/i.test(title+' '+modelTitle)&&!collector.fields.some(f=>f.id==='panel')) collector.add({name:'Тип экрана',value:'OLED',source:'Philips · название товара '+modelTitle});
+        }
         const fields = enrichTVFields(collector.fields, brand, model);
+        // Exact explicit VRR statement from the verified model page, not native/DLG input rates.
+        const candidates=[];
+        const sections = page.doc.querySelectorAll('main p,main h2,main h3,main h4,[data-testid="product-description"] p,.feature-benefit__desc');
+        for (const el of sections) {
+            if(el.closest('header,footer,aside,nav,[class*="related" i],[class*="recommend" i]')) continue;
+            const value=textOf(el); if(value.length>500 || /not support|no vrr|не поддерж|without vrr/i.test(value)) continue;
+            const matches=[...value.matchAll(/(\d{2,3})\s*(?:Hz|Гц)\s+VRR\b|VRR[- ]?(?:games?|играх)?[^.]{0,70}?(?:up to|до)\s*(\d{2,3})\s*(?:Hz|Гц)|VRR\s+(?:to deliver|обеспечивает)[^.]{0,180}?(?:4K[^.]{0,20}?(?:\d{2,3})\s*(?:Hz|Гц))[^.]{0,40}?1080p[^.]{0,15}?(\d{2,3})\s*(?:Hz|Гц)/gi)];
+            for(const m of matches) {const num=Number(m[1]||m[2]||m[3]);if(num>=24&&num<=1000)candidates.push({num,value});}
+        }
+        if(!fields.some(f=>f.id==='vrr_range') && candidates.length) {
+            const top=candidates.sort((a,b)=>b.num-a.num)[0];
+            const def=FIELD_BY_ID.get('vrr_range');
+            fields.push({id:def.id,canonical:def.title,originalName:def.title,type:def.type,value:top.num+' Гц',code:'',source:brand.toUpperCase()+' · описание модели: '+top.value});
+        }
         const recognized = fields.filter(f => f.id);
 
         log(
@@ -3554,6 +3637,11 @@
             browser: /web browser|internet browser|веб-браузер/i,
             voice_assistant: /alexa|google assistant|bixby/i,
             hdmi_arc: /\bearc\b|\barc\b/i,
+            filmmaker: /filmmaker mode|режиссерский режим/i,
+            gamebar: /game\s*bar|game dashboard|игровая панель/i,
+            game_optimizer: /game optimi[sz]er|оптимизация игры/i,
+            art_store: /art store|магазин искусства/i,
+            karaoke_mic: /karaoke mic|караоке[- ]микрофон/i,
             epg: /\bepg\b|programme guide|телегид/i,
             teletext: /teletext|телетекст|страниц|pages/i
         };
@@ -3592,6 +3680,11 @@
         return 'unknown';
     }
 
+    function maxRefresh(value) {
+        const v=norm(value).replace(/(\d),(\d)/g,'$1.$2').replace(/^[~≈]/,'').trim();
+        const m=v.match(/^(?:vrr\s*[:=]?\s*)?(?:up to\s+|до\s+|max(?:imum)?\s*[:=]?\s*)?(\d{2,3})(?:\s*[-–—~]\s*(\d{2,3}))?\s*(?:hz|гц)?(?:\s*vrr)?$/i);
+        if(!m) return null; const a=Number(m[1]),b=Number(m[2]||m[1]);return a>=20 && b>=a && b<=1000 ? b:null;
+    }
     function compareScalar(type, ours, official, ourId = '', officialId = '') {
         const a = clean(ours);
         const b = clean(official);
@@ -3601,6 +3694,25 @@
 
         const id = ourId || officialId;
 
+        // VRR: the requested card stores only maximum; never substitute native rate/DLG.
+        if(id==='vrr_range' || id==='dlg_rate') {
+            const A=maxRefresh(a), B=maxRefresh(b);
+            return A==null||B==null?'unknown':A===B?'ok':'diff';
+        }
+        if(id==='view_angle') {
+            const axes=v=>{const m=norm(v).match(/^(\d{1,3}(?:[.,]\d+)?)\s*°?(?:\s*[xх×/]\s*(\d{1,3}(?:[.,]\d+)?)\s*°?)?(?:\s*\([hvгв]\/[hvгв]\))?$/i);return m?[Number(m[1].replace(',','.')),Number((m[2]||m[1]).replace(',','.'))]:null};
+            const A=axes(a),B=axes(b);if(!A||!B)return 'unknown';return A[0]===B[0]&&A[1]===B[1]?'ok':'diff';
+        }
+        if(id==='tcl_shape') {
+            const shape=v=>({'flat':'flat','плоский':'flat','плоская':'flat','curved':'curved','изогнутый':'curved','изогнутая':'curved'})[norm(v)];
+            const A=shape(a),B=shape(b);if(A&&B)return A===B?'ok':'diff';
+        }
+        if(id==='backlight') {
+            const tidy=v=>norm(v).replace(/[\s-]/g,'').replace(/^quantumminiled$/,'qdminiled');
+            const A=tidy(a), B=tidy(b);
+            if(A===B)return 'ok';
+            if([A,B].includes('qdminiled')&&[A,B].includes('miniled'))return 'partial';
+        }
         if (id === 'speakers') {
             const tidy = v => norm(v).replace(/\s/g,'').replace(/[х*]/g,'x').replace(/w/g,'вт');
             if (tidy(a) === tidy(b)) return 'ok';
@@ -3637,7 +3749,7 @@
         }
 
         if (id === 'dimming' || id === 'motion_processing') {
-            const technology = v => norm(v).replace(/^функция\s+/, '').replace(/^микро \(([^)]+)\)$/, '$1');
+            const technology = v => norm(v).replace(/^(?:функция|технология)\s+/, '').replace(/^микро \(([^)]+)\)$/, '$1').replace(/^плавное движение(?=\s+\d)/,'motion xcelerator').replace(/\s*hz$/,' гц');
             if (technology(a) === technology(b)) return 'ok';
             return 'unknown';
         }
@@ -3709,7 +3821,7 @@
                 hz: 0,
                 count: 0,
                 number: 0.001,
-                length: 2,
+                length: ['width','height','depth'].includes(id)?0.5:2,
                 weight: 0.05,
                 memory: 0,
                 power: 0.01
@@ -3923,7 +4035,7 @@
                 !/^(?:нет|no|не поддерживается)/i.test(f.value)
             );
             if (!matches.length) continue;
-            if (local.name.includes('Гц') && rule.source === 'hdmi21') continue;
+            if (identifyField(local.name)?.id==='vrr_range' && rule.source === 'hdmi21') continue;
             const bool = featureBoolean(local.value);
             return {
                 field: matches[0],
@@ -3937,7 +4049,7 @@
     function relatedEvidence(local, fields) {
         const name = keyNorm(local.name);
         const claim = featureBoolean(local.value);
-        if (claim === null) return null;
+        if (claim === null || identifyField(local.name)?.id==='vrr_range') return null;
 
         for (const rule of RELATED_EVIDENCE) {
             if (!rule.local.test(name)) continue;
@@ -3970,10 +4082,15 @@
         const axis = {'ширина, см':'width','высота, см':'height','глубина, см':'depth'}[keyNorm(local.name)];
         if (axis && fields.some(f=>f.id===axis && /^(LG|TCL) · /.test(f.source))) return fields.filter(f=>f.id===axis);
         const definition = identifyField(local.name);
+        if(definition?.id==='hdmi_arc') {
+            const explicit=fields.filter(f=>['hdmi_arc','hdmi21','hdmi_features'].includes(f.id)&& /^(?:eARC|ARC)(?:\s*\/\s*(?:eARC|ARC))?(?:\s+on\s+HDMI\s*\d+)?$/i.test(clean(f.value)));
+            if(explicit.length===1)return explicit;
+        }
         let matches = [];
 
         if (definition) {
             matches = fields.filter(f => f.id === definition.id);
+            if (!matches.length && definition.id === 'energy_class') matches=fields.filter(f=>f.id==='energy_sdr');
             if (!matches.length && definition.id === 'diag') {
                 matches = fields.filter(f => f.id === 'diag_cm');
             }
@@ -4014,11 +4131,35 @@
     }
 
     function buildSingleLocalRow(local, officialFields, used) {
+        if(identifyField(local.name)?.id==='hdmi_features' && featureBoolean(local.value)===null && !/^(?:—|-|n\/a|нет данных)$/i.test(clean(local.value))) {
+            const sources=officialFields.filter(f=>['hdmi_features','hdmi21','hdmi_version','hdmi_arc','hdmi_input_rate','allm'].includes(f.id) && featureBoolean(f.value)!==false);
+            if(sources.length) {
+                const direct=sources.map(f=>f.value).join('; ');
+                const explicit21=sources.some(f=>f.id==='hdmi21' || /\bhdmi\s*2[.,]1\b/i.test(f.value));
+                const hasARC=sources.some(f=>/\bearc\b/i.test(f.value));
+                const items=splitOfficialList(local.value).map(text=>{
+                    let ev=itemEvidence(text,splitOfficialList(direct));
+                    if(!ev.ok && /^hdmi\s*2[.,]1\s*\(\s*earc\s*\/\s*arc\s*\)$/i.test(text) && explicit21 && hasARC)
+                        ev={ok:true,evidence:sources.filter(f=>f.id==='hdmi21'||f.id==='hdmi_version'||f.id==='hdmi_arc'||/\bhdmi\s*2[.,]1\b|audio return channel/i.test(f.value)).map(f=>f.originalName+' — '+f.value).join('; '),method:'Версия HDMI и возврат звука указаны явно'};
+                    if(!ev.ok && /^4k$/i.test(text) && sources.some(f=>['hdmi_features','hdmi_input_rate'].includes(f.id)&&/\b4k\b/i.test(f.value))) ev={ok:true,evidence:sources.filter(f=>['hdmi_features','hdmi_input_rate'].includes(f.id)&&/\b4k\b/i.test(f.value)).map(f=>f.value).join('; '),method:'4K указан в характеристиках HDMI'};
+                    if(!ev.ok && /^allm$/i.test(text)&&sources.some(f=>(f.id==='allm'&&featureBoolean(f.value)===true)||/\ballm\b/i.test(f.value))) ev={ok:true,evidence:sources.filter(f=>f.id==='allm'||/\ballm\b/i.test(f.value)).map(f=>f.originalName+' — '+f.value).join('; '),method:'ALLM подтвержден явно'};
+                    return {text,...ev};
+                });
+                if(items.some(x=>x.ok)){
+                    sources.forEach(f=>used?.add(f));
+                    return makeRow(local,{status:items.every(x=>x.ok)?'ok':'partial',off:sources.map(f=>f.originalName+' — '+f.value).join('; '),offOriginalName:'Характеристики HDMI',offName:'Характеристики HDMI',items,notes:sources.map(f=>'Источник: '+f.source+' / '+f.originalName)});
+                }
+            }
+        }
         const matches = findMatchingFields(local, officialFields);
         const localDefinition = identifyField(local.name);
         const localId = localDefinition?.id || '';
 
         if (!matches.length) {
+            if(localId==='hdmi_count' && featureBoolean(local.value)!==null) {
+                const evidence=officialFields.find(f=>['hdmi_features','hdmi_version','hdmi_arc'].includes(f.id)&&featureBoolean(f.value)!==false && /(?:\bhdmi\s*\d(?:[.,]\d)?\b|\bearc\b|\barc\b)/i.test(f.value));
+                if(evidence) {used?.add(evidence);return makeRow(local,{status:featureBoolean(local.value)?'ok':'diff',off:evidence.value,offName:evidence.canonical,offOriginalName:evidence.originalName,notes:['Подтверждено наличие HDMI, количество портов не указано: '+evidence.source]});}
+            }
             if (keyNorm(local.name) === 'потребляемая мощность, вт') {
                 const f = officialFields.find(x=>x.id==='typical_power' && x.originalName==='Güç Tüketimi (Tip.)');
                 if (f) {
@@ -5673,6 +5814,36 @@
         `;
     }
 
+    const REQUIRED_TV_FIELDS = [
+        ['tcl_family','Линейка','tcl'],['hdmi_count','HDMI'],['hdmi_features','Характеристики HDMI'],['picture_processor','Процессор'],
+        ['motion_processing','Улучшение динамического изображения'],['filmmaker','Режиссёрский режим'],
+        ['tv_высокий контраст','Высокий контраст'],['tv_оттенки серого','Оттенки серого'],['tv_инверсия цветов','Инверсия цветов'],
+        ['tcl_shape','Плоский / изогнутый'],['panel','Тип экрана'],['backlight','Тип подсветки'],['stand_color','Цвет подставки'],
+        ['view_angle','Угол обзора, °'],['dlg_rate','Технология DLG, Гц','tcl'],['vrr_range','Переменная частота обновления, Гц'],
+        ['art_store','Магазин Искусства','samsung'],['karaoke_mic','Караоке микрофон','samsung'],['gamebar','Игровая панель'],['game_optimizer','Оптимизация игры'],
+        ['hdmi_arc','HDMI с каналом возврата звука'],['bt_audio','Передача звука по Bluetooth'],['energy_sdr','Класс энергоэффективности SDR'],
+        ['light_sensor','Датчик освещенности'],['height','Высота'],['width','Ширина'],['depth','Глубина']
+    ];
+    function renderRequired(product) {
+        if (!product.official?.ok) return '';
+        const items=REQUIRED_TV_FIELDS.filter(([id,_,brand])=>!brand || product.brand===brand ||
+            product.specs.some(s=>identifyField(s.name)?.id===id && !/^(?:—|-|нет данных)?$/.test(clean(s.value))))
+            .map(([id,label])=>{
+                const matches=product.rows.filter(r=>r.local && (identifyField(r.name)?.id===id ||
+                    id==='energy_sdr'&&identifyField(r.name)?.id==='energy_class'));
+                if (!matches.length) return {label,state:'Нет строки в карточке / сравнении',css:'#ffd28a'};
+                const supplied=matches.filter(r=>r.ours&&!/^(?:—|-|n\/a|нет данных|не указано)$/i.test(clean(r.ours)));
+                if (!supplied.length) return {label,state:'Поле пустое',css:'#ffd28a'};
+                if (supplied.some(r=>r.status==='diff')) return {label,state:'Расхождение',css:STATUS.diff.color};
+                if (supplied.some(r=>r.status==='ok')) return {label,state:'Подтверждено',css:STATUS.ok.color};
+                if (supplied.some(r=>r.status==='partial')) return {label,state:'Частично подтверждено',css:STATUS.partial.color};
+                return {label,state:'Нужно уточнение у производителя',css:STATUS.unknown.color};
+            });
+        const ok=items.filter(x=>x.state==='Подтверждено').length;
+        return '<details><summary>Обязательные свойства · '+ok+' из '+items.length+' подтверждено</summary><div class="muted">Пустые и отсутствующие строки показаны для контроля. Это не означает, что функция поддерживается или должна быть заполнена без официального подтверждения.</div><div class="table-box"><table><tbody>'+
+            items.map(x=>'<tr><td>'+esc(x.label)+'</td><td style="color:'+esc(x.css)+'">'+esc(x.state)+'</td></tr>').join('')+'</tbody></table></div></details>';
+    }
+
     function renderProduct(product, index) {
         const official = product.official || {};
         const brandName = BRANDS[product.brand]?.title || 'Не определён';
@@ -5726,7 +5897,7 @@
                 </div>
             </div>
             ${official.ok
-                ? `${renderStats(product.rows)}${bxAdmin?bxBar():''}${renderTable(product.rows)}${renderOfficialFields(official.fields)}`
+                ? `${renderStats(product.rows)}${renderRequired(product)}${bxAdmin?bxBar():''}${renderTable(product.rows)}${renderOfficialFields(official.fields)}`
                 : `<div class="warning">${esc(official.why || 'Не удалось получить характеристики')}
                     ${official.reference && isOfficialUrl(official.reference, product.brand)
                         ? `<br><a href="${esc(official.reference)}" target="_blank" rel="noopener noreferrer">Открыть источник производителя ↗</a>` : ''}</div>`}
