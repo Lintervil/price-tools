@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Siemens: сверка характеристик (siemens-centre ↔ BSH)
 // @namespace    siemens.centre.spec-checker
-// @version      1.4.2
+// @version      1.4.3
 // @description  Сверка siemens-centre.ru с siemens-home.bsh-group.com: все локали (где найдено / где нет), переключение источника, перевод оф. значений, вердикт «почему», подсветка каждой ячейки, CSV. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @match        https://siemens-centre.ru/*
@@ -19,7 +19,7 @@
 (function () {
 'use strict';
 
-const VER = '1.4.2';
+const VER = '1.4.3';
 const OFF = 'https://www.siemens-home.bsh-group.com';
 const FETCH_MS = 22000, OVERALL_MS = 180000, CACHE_TTL = 24 * 3600 * 1000, BATCH = 4;
 
@@ -1775,7 +1775,6 @@ init();
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -1819,4 +1818,4 @@ init();
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Siemens", "id": "sc", "accent": "#007c86", "ink": "#003c48", "light": false, "legacy": false, "version": "1.4.2", "file": "siemens-spec-checker.user.js"});
+})({"brand": "Siemens", "id": "sc", "accent": "#007c86", "ink": "#003c48", "light": false, "legacy": false, "version": "1.4.3", "file": "siemens-spec-checker.user.js"});
