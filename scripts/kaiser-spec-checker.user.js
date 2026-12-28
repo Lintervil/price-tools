@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kaiser: сверка характеристик (kaiser-store ↔ kaiser.ru & kaiser-olan.de)
 // @namespace    kaiser-store.spec-checker
-// @version      2.9.2
+// @version      2.9.3
 // @description  Сверка в стиле kaiser-store.ru: спец.режимы по тексту описания, перевод DE, конфорки по точной позиции, инфракрасная=электрическая, объёмы камер отдельно, DOMINO по ширине, мм/см, цвет/модель, CSV, ручной URL Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @match        https://kaiser-store.ru/*
@@ -26,7 +26,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const SCRIPT_VERSION = '2.9.2';
+const SCRIPT_VERSION = '2.9.3';
 const RU_ORIGIN = 'https://kaiser.ru';
 const DE_ORIGIN = 'https://kaiser-olan.de';
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -1615,7 +1615,6 @@ async function runNow() { $('ks-panel').classList.add('open'); if (isComparePage
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -1659,4 +1658,4 @@ async function runNow() { $('ks-panel').classList.add('open'); if (isComparePage
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "Kaiser", "id": "ks", "accent": "#976528", "ink": "#2a2420", "light": false, "legacy": false, "version": "2.9.2", "file": "kaiser-spec-checker.user.js"});
+})({"brand": "Kaiser", "id": "ks", "accent": "#976528", "ink": "#2a2420", "light": false, "legacy": false, "version": "2.9.3", "file": "kaiser-spec-checker.user.js"});
