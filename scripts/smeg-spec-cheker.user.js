@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Smeg: сверка характеристик (sm-rus ↔ smeg.com/ru + smeg-store)
 // @namespace    sm.rus.spec-checker
-// @version      1.4.9
+// @version      1.4.10
 // @description  Сверяет характеристики sm-rus.ru с официальными smeg.com/ru и smeg-store.ru. Подсветка расхождений на странице, попап с вердиктом, чипы «где найдено», CSV-отчёт, поддержка /compare/ и комплектов. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @match        https://sm-rus.ru/*
@@ -20,7 +20,7 @@
 (function () {
 'use strict';
 
-const VER = '1.4.9';
+const VER = '1.4.10';
 const FETCH_MS = 22000, OVERALL_MS = 60000, CACHE_TTL = 24 * 3600 * 1000;
 
 const SOURCES = [
@@ -2370,7 +2370,6 @@ init();
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -2414,4 +2413,4 @@ init();
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "SMEG", "id": "sg", "accent": "#b72232", "ink": "#2a1f1d", "light": false, "legacy": false, "version": "1.4.6", "file": "smeg-spec-cheker.user.js"});
+})({"brand": "SMEG", "id": "sg", "accent": "#b72232", "ink": "#2a1f1d", "light": false, "legacy": false, "version": "1.4.10", "file": "smeg-spec-cheker.user.js"});
