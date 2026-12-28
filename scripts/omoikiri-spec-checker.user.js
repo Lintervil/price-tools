@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Omoikiri: сверка характеристик (moikishop ↔ omoikiri.ru)
 // @namespace    moikishop.omoikiri.spec-checker
-// @version      1.7.2
+// @version      1.7.3
 // @description  Сверяет характеристики moikishop.ru с omoikiri.ru: мойки, смесители, комплекты, измельчители, аксессуары. Карточка + /compare/. Подсветка каждой ячейки, попап со значением оф. сайта, CSV. Навигация по моделям и характеристикам, сворачивание отчёта.
 // @author       internal
 // @match        https://moikishop.ru/*
@@ -21,7 +21,7 @@
 (function () {
 'use strict';
 
-const SCRIPT_VERSION = '1.7.2';
+const SCRIPT_VERSION = '1.7.3';
 const OFF_ORIGIN = 'https://omoikiri.ru';
 const FETCH_TIMEOUT = 20000;
 const OVERALL_TIMEOUT = 90000;
@@ -1479,7 +1479,6 @@ init();
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -1523,4 +1522,4 @@ init();
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "OMOIKIRI", "id": "omk", "accent": "#946321", "ink": "#272523", "light": false, "legacy": false, "version": "1.7.2", "file": "omoikiri-spec-checker.user.js"});
+})({"brand": "OMOIKIRI", "id": "omk", "accent": "#946321", "ink": "#272523", "light": false, "legacy": false, "version": "1.7.3", "file": "omoikiri-spec-checker.user.js"});
