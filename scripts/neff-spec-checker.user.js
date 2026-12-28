@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NEFF: сверка характеристик (neff-centre ↔ neff-home)
 // @namespace    neff.centre.spec-checker
-// @version      1.2.4
+// @version      1.2.5
 // @updateURL    https://raw.githubusercontent.com/Lintervil/price-tools/main/scripts/neff-spec-checker.user.js
 // @downloadURL  https://raw.githubusercontent.com/Lintervil/price-tools/main/scripts/neff-spec-checker.user.js
 // @description  Сверка neff-centre.ru с neff-home.com: все локали (где найдено / где нет), переключение источника, перевод оф. значений, вердикт «почему», подсветка каждой ячейки карточки и страницы сравнения, CSV. Прямой поиск NEFF, резервные адреса категорий. Навигация по моделям и характеристикам, сворачивание отчёта.
@@ -22,7 +22,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const VER = '1.2.4';
+const VER = '1.2.5';
 const OFF = 'https://www.neff-home.com';
 const FETCH_MS = 25000, OVERALL_MS = 240000, CACHE_TTL = 24 * 3600 * 1000, BATCH = 4;
 const PROXIES = [
@@ -300,7 +300,8 @@ F('hob_restart','hob',['Сохранение настроек пользоват
 F('hob_pan_detect','hob',['Определение наличия посуды'],['Automatische Zonenauswahl','Automatic zone selection','Sélection des zones automatique','Selezione automatica della zona','Automata zónakiválasztás','Επιλογή αυτόματης ζώνης'],'presence'),
 F('hob_residual','hob',['Индикация остаточного тепла'],['Restwärmeanzeige','Residual heat indicator','Témoin de chaleur résiduelle','Indicatore di calore residuo','Maradékhő kijelzés','Ενδεικτική λυχνία εναπομένουσας θερμότητας'],'presence'),
 F('hob_shutoff','hob',['Защитное отключение'],SAFETY,'safetyShutdown'),
-F('hob_control','hob',['Переключатели','Съемный переключатель'],['Bedienung','Type of control','Système de commande','Tipologia di comandi','Kezelőszerv','Χειρισμός','Type of control setting devices'],'twistpad'),
+F('hob_control','hob',['Переключатели'],['Bedienung','Type of control','Système de commande','Tipologia di comandi','Kezelőszerv','Χειρισμός','Type of control setting devices'],'twistpad'),
+F('hob_removable','hob',['Съемный переключатель'],['Bedienung','Type of control','Système de commande','Tipologia di comandi','Kezelőszerv','Χειρισμός','Type of control setting devices'],'twistRemovable'),
 F('hob_timer','hob',['Таймер'],['Art des Timers','Timer','Minuterie','Időzítő','Τύπος χρονοδιακόπτη'],'timer'),
 F('hob_flex','hob',['Гибкие зоны нагрева (flex zone)'],['Art der Kochzonen','Cooking zone flexibility','Flessibilità delle zone di cottura','Zone de cuisson flexible','Főzőzóna flexibilitás','Ευελιξία μαγειρικών ζωνών'],'flex'),
 F('hob_dual','hob',['Конфорки с зонами расширения'],['Art der Kochzonen','Cooking zone flexibility','Flessibilità delle zone di cottura','Zone de cuisson flexible','Főzőzóna flexibilitás','Ευελιξία μαγειρικών ζωνών'],'zonekinds'),
@@ -904,6 +905,17 @@ function compareOne(f, oursVal, off, ctx) {
         const our = /flex/i.test(na);
         return mkRec(f, oursVal, offVal, offVal, our === has ? 'ok' : 'diff', [], 'оф.: ' + trText(offVal));
     }
+    if (k === 'twistRemovable') {
+        if (offVal == null || isNA(offVal)) return only();
+        const t = normName(offVal);
+        const hasTwist = /twist\s*pad|twistpad/.test(t);
+        const touchOnly = !hasTwist && /touch|slider|senzor|dotyk|beröring|touchcontrol/.test(t);
+        if (!hasTwist && !touchOnly && !isNo(offVal)) return only();
+        const ourHas = isYes(oursVal) || /twist\s*pad|twistpad|поворотн/.test(na);
+        if (!ourHas && !isNo(oursVal)) return only();
+        const differsFlex = hasTwist && ourHas && /flex/.test(na) && !/flex/.test(t);
+        return mkRec(f, oursVal, offVal, offVal, ourHas === hasTwist ? (differsFlex ? 'partial' : 'ok') : 'diff', [], 'оф.: ' + trText(offVal));
+    }
     if (k === 'twistpad' || k === 'control' || k === 'display') {
         if (offVal == null || isNA(offVal)) return only();
         const t = normName(offVal);
@@ -1081,7 +1093,7 @@ function compareOne(f, oursVal, off, ctx) {
         const t = normName(offVal);
         if (k === 'door') { const drop = /klapp|abattante|ribalta|drop|lecsuk|κάτω|rabat|klappbar|t rabat|спускане|rabattabil/i.test(t); const our = /откидн/.test(na); return mkRec(f, oursVal, offVal, offVal, our === drop ? 'ok' : 'partial', [], 'оф.: ' + trText(offVal)); }
         if (k === 'dooropen') { const handle = /griff|handle|maniglia|poignée|mâner|fogantyú|ръкохватка|handtag|håndtak|kahva|käepide|rokturis/i.test(t); const button = /taste|button|bouton|tasto|gomb|nupp|poga|кнопк|buton|μπουτόν|knop|knap/i.test(t); const our = /снизу|откидн/.test(na) ? 'drop' : /слева|справа/.test(na) ? 'side' : na; return mkRec(f, oursVal, offVal, offVal, 'partial', ['оф. указывает тип открывания, не сторону'], 'оф.: ' + trText(offVal) + (handle ? ' (ручка)' : button ? ' (кнопка)' : '')); }
-        if (k === 'hinge') { const flat = /flach|flat|piatta|plată|lapos|platt|πλακέ|плоск/i.test(t); const slid = /slide|sliding|glid|traino|pantograph|liuku|libisev|culisan|скользящ|gliss/i.test(t); const our = /плоск/.test(na) ? 'flat' : /скользящ/.test(na) ? 'slid' : na; const offT = flat ? 'flat' : slid ? 'slid' : t; return mkRec(f, oursVal, offVal, offVal, our === offT ? 'ok' : 'diff', [], 'оф.: ' + trText(offVal)); }
+        if (k === 'hinge') { const flat = /flach|flat|piatta|plată|lapos|platt|πλακέ|плоск|festtür|fixed hinge|fixed door|door.on.door|жестк|фиксирован/i.test(t); const slid = /slide|sliding|glid|traino|pantograph|liuku|libisev|culisan|скользящ|gliss/i.test(t); const our = /скользящ|слайдер|sliding/.test(na) ? 'slid' : /плоск|жестк|фиксирован|flach|flat|door.on.door/.test(na) ? 'flat' : na; const offT = slid ? 'slid' : flat ? 'flat' : t; return mkRec(f, oursVal, offVal, offVal, our === offT ? 'ok' : 'diff', [], 'оф.: ' + trText(offVal)); }
         if (k === 'pushpull') { const has = /push|antippen|druck|nyom|spingere|push&pull|tryck|tryk|suruty|нажим|apas|πάτημα/i.test(t); return mkRec(f, oursVal, offVal, offVal, (isYes(oursVal) || /нажат/.test(na)) === has ? 'ok' : 'diff', [], 'оф.: ' + trText(offVal)); }
         const right = /rechts|right|droite|destra|höger|højre|høyre|oikea|parem|labi|дяс|dreapta|jobb|δεξι/i.test(t);
         const rev = /wechselbar|reversible|réversible|reversibile|omhängbar|vendbar|hengsles|vaihdettav|ümberpööratav|обръщане|inversabil|megcserélhető|αναστρέφ/i.test(t);
@@ -1174,6 +1186,8 @@ function compareSpecs(oursMap, sources, isSet, grouped) {
     const fields = type && type!=='other' ? [...SPEC_FIELDS].sort((a,b)=>priority(a)-priority(b)) : SPEC_FIELDS;
     fields.forEach(f => {
         if (seen.has(f.id)) return; seen.add(f.id);
+        // A stand-alone hob's power levels are not extractor fan speeds.
+        if (f.id === 'hood_speeds' && type === 'hob' && /^T/i.test(sources[0]?.model || '')) return;
         const oursVal = getBy(oursMap, f.namesOurs);
         const actualName = f.namesOurs.map(n=>Object.keys(oursMap).find(x=>normName(x)===normName(n) && oursMap[x]!=null && oursMap[x]!=='' )).find(Boolean);
         if (!isSet && actualName && actualNames.has(normName(actualName))) return;
@@ -1748,4 +1762,4 @@ async function runNow() { $('nc-panel').classList.add('open'); if (location.path
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "NEFF", "id": "nc", "accent": "#ae2033", "ink": "#321820", "light": false, "legacy": false, "version": "1.2.4", "file": "neff-spec-checker.user.js"});
+})({"brand": "NEFF", "id": "nc", "accent": "#ae2033", "ink": "#321820", "light": false, "legacy": false, "version": "1.2.5", "file": "neff-spec-checker.user.js"});
