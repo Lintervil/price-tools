@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NEFF: сверка характеристик (neff-centre ↔ neff-home)
 // @namespace    neff.centre.spec-checker
-// @version      1.2.5
+// @version      1.2.6
 // @updateURL    https://raw.githubusercontent.com/Lintervil/price-tools/main/scripts/neff-spec-checker.user.js
 // @downloadURL  https://raw.githubusercontent.com/Lintervil/price-tools/main/scripts/neff-spec-checker.user.js
 // @description  Сверка neff-centre.ru с neff-home.com: все локали (где найдено / где нет), переключение источника, перевод оф. значений, вердикт «почему», подсветка каждой ячейки карточки и страницы сравнения, CSV. Прямой поиск NEFF, резервные адреса категорий. Навигация по моделям и характеристикам, сворачивание отчёта.
@@ -22,7 +22,7 @@
 // ==/UserScript==
 (function () {
 'use strict';
-const VER = '1.2.5';
+const VER = '1.2.6';
 const OFF = 'https://www.neff-home.com';
 const FETCH_MS = 25000, OVERALL_MS = 240000, CACHE_TTL = 24 * 3600 * 1000, BATCH = 4;
 const PROXIES = [
@@ -1718,7 +1718,6 @@ async function runNow() { $('nc-panel').classList.add('open'); if (location.path
        line.append(make('strong','',brand.toUpperCase()+'  /  СВЕРКА'));
        if(groups.length)line.append(btn('Свернуть все',()=>groups.forEach(x=>fold(x,true))),btn('Раскрыть все',()=>groups.forEach(x=>fold(x,false))));
        if(ms)line.append(btn(body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики',b=>{body.classList.toggle('ptn-hidden');b.textContent=body.classList.contains('ptn-hidden')?'Раскрыть':'Скрыть характеристики'}));
-       line.append(btn('− Свернуть окно',minimize));
        if(ms&&panel.ptnProducts?.length){
          groups=panel.ptnProducts.map((p,i)=>{
            const tab=btn((i+1)+'. '+p.model,()=>{if(p.state==='verified'){body.classList.remove('ptn-hidden');p.statusNodes.action.click();body.scrollTop=0}else alert('Проверка этой модели ещё не завершена.')});
@@ -1762,4 +1761,4 @@ async function runNow() { $('nc-panel').classList.add('open'); if (location.path
    const watch=new MutationObserver(()=>{if(check())watch.disconnect()});
    watch.observe(document.body||document.documentElement,{childList:true,subtree:!document.body});
  }
-})({"brand": "NEFF", "id": "nc", "accent": "#ae2033", "ink": "#321820", "light": false, "legacy": false, "version": "1.2.5", "file": "neff-spec-checker.user.js"});
+})({"brand": "NEFF", "id": "nc", "accent": "#ae2033", "ink": "#321820", "light": false, "legacy": false, "version": "1.2.6", "file": "neff-spec-checker.user.js"});
